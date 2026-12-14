@@ -1,4 +1,4 @@
-package dev.minimal.launcher.security
+package io.github.rayalavcp.enclave.security
 
 import android.os.Build
 import android.os.SystemClock

@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.minimal.launcher"
+    namespace = "io.github.rayalavcp.enclave"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.minimal.launcher"
+        applicationId = "io.github.rayalavcp.enclave"
         minSdk = 29          // Android 10: default launcher may toggle work-profile quiet mode
         targetSdk = 35
         versionCode = 1

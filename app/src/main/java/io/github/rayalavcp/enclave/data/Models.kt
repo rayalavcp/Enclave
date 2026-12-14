@@ -1,4 +1,4 @@
-package dev.minimal.launcher.data
+package io.github.rayalavcp.enclave.data
 
 import android.content.ComponentName
 import android.os.UserHandle

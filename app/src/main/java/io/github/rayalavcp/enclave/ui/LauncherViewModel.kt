@@ -1,4 +1,4 @@
-package dev.minimal.launcher.ui
+package io.github.rayalavcp.enclave.ui
 
 import android.app.Application
 import android.content.BroadcastReceiver
@@ -12,10 +12,10 @@ import android.os.UserHandle
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import dev.minimal.launcher.data.AppEntry
-import dev.minimal.launcher.data.AppRepository
-import dev.minimal.launcher.data.Profile
-import dev.minimal.launcher.data.SecureFolder
+import io.github.rayalavcp.enclave.data.AppEntry
+import io.github.rayalavcp.enclave.data.AppRepository
+import io.github.rayalavcp.enclave.data.Profile
+import io.github.rayalavcp.enclave.data.SecureFolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

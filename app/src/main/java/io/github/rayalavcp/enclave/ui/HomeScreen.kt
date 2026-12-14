@@ -1,4 +1,4 @@
-package dev.minimal.launcher.ui
+package io.github.rayalavcp.enclave.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -19,9 +19,9 @@ import android.widget.Toast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.minimal.launcher.security.WorkLock
-import dev.minimal.launcher.data.AppEntry
-import dev.minimal.launcher.data.ProfileKind
+import io.github.rayalavcp.enclave.security.WorkLock
+import io.github.rayalavcp.enclave.data.AppEntry
+import io.github.rayalavcp.enclave.data.ProfileKind
 
 private enum class Tab(val label: String) { PERSONAL("Personal"), WORK("Work") }
 

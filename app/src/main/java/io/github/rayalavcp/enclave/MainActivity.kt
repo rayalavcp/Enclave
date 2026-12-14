@@ -1,4 +1,4 @@
-package dev.minimal.launcher
+package io.github.rayalavcp.enclave
 
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
@@ -8,9 +8,9 @@ import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.fragment.app.FragmentActivity
-import dev.minimal.launcher.security.WorkLock
-import dev.minimal.launcher.ui.HomeScreen
-import dev.minimal.launcher.ui.LauncherViewModel
+import io.github.rayalavcp.enclave.security.WorkLock
+import io.github.rayalavcp.enclave.ui.HomeScreen
+import io.github.rayalavcp.enclave.ui.LauncherViewModel
 
 // FragmentActivity (not ComponentActivity) because BiometricPrompt needs it.
 class MainActivity : FragmentActivity() {
