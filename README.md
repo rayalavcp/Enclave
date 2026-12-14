@@ -1,4 +1,4 @@
-# Minimal Launcher
+# Enclave
 
 A minimal Android home-screen launcher (Kotlin + Jetpack Compose) with:
 
