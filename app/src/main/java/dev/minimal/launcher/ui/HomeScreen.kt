@@ -14,17 +14,42 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.minimal.launcher.security.WorkLock
 import dev.minimal.launcher.data.AppEntry
 import dev.minimal.launcher.data.ProfileKind
 
 private enum class Tab(val label: String) { PERSONAL("Personal"), WORK("Work") }
 
 @Composable
-fun HomeScreen(vm: LauncherViewModel) {
+fun HomeScreen(vm: LauncherViewModel, workLock: WorkLock) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf(Tab.PERSONAL) }
+
+    // Coming back after the relock timeout: leave the Work tab.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        if (tab == Tab.WORK && !workLock.isUnlocked) tab = Tab.PERSONAL
+    }
+
+    fun selectTab(t: Tab) {
+        if (t != Tab.WORK) { tab = t; return }
+        workLock.authenticate { result ->
+            when (result) {
+                WorkLock.Result.Success -> tab = Tab.WORK
+                WorkLock.Result.Cancelled -> Unit
+                is WorkLock.Result.Unavailable ->
+                    Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                is WorkLock.Result.Error ->
+                    Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     val workProfile = state.profiles.firstOrNull { it.kind == ProfileKind.WORK }
     val visible = state.apps
@@ -40,8 +65,8 @@ fun HomeScreen(vm: LauncherViewModel) {
         if (workProfile != null) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Tab.entries.forEach { t ->
-                    TextButton(onClick = { tab = t }) {
-                        Text(t.label, color = if (tab == t) Color.White else Color.White.copy(alpha = 0.5f))
+                    TextButton(onClick = { selectTab(t) }) {
+                        Text(if (t == Tab.WORK && !workLock.isUnlocked) "🔒 ${t.label}" else t.label, color = if (tab == t) Color.White else Color.White.copy(alpha = 0.5f))
                     }
                 }
                 Spacer(Modifier.weight(1f))

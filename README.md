@@ -4,6 +4,7 @@ A minimal Android home-screen launcher (Kotlin + Jetpack Compose) with:
 
 - A text-only app list with search (press Enter to open the first match)
 - **Work profile** support: separate Personal / Work tabs and a switch that pauses or resumes work apps
+- **Fingerprint lock on the Work tab**: on Android 11+ the device PIN/pattern works as a fallback, and the tab locks again after the launcher has been in the background for 30 seconds
 - A **Samsung Secure Folder** shortcut on Galaxy devices that have it
 
 ## Requirements

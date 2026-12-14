@@ -1,30 +1,44 @@
 package dev.minimal.launcher
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.fragment.app.FragmentActivity
+import dev.minimal.launcher.security.WorkLock
 import dev.minimal.launcher.ui.HomeScreen
 import dev.minimal.launcher.ui.LauncherViewModel
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (not ComponentActivity) because BiometricPrompt needs it.
+class MainActivity : FragmentActivity() {
     private val vm: LauncherViewModel by viewModels()
+    private lateinit var workLock: WorkLock
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        workLock = WorkLock(this)
         setContent {
             BackHandler { /* Home screen: ignore back. */ }
-            MaterialTheme(colorScheme = darkColorScheme()) { HomeScreen(vm) }
+            MaterialTheme(colorScheme = darkColorScheme()) { HomeScreen(vm, workLock) }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        workLock.onLauncherStarted()
     }
 
     override fun onResume() {
         super.onResume()
         vm.refresh()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        workLock.onLauncherStopped()
     }
 }
