@@ -2,6 +2,7 @@ package io.github.rayalavcp.enclave.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -60,6 +61,8 @@ fun HomeScreen(vm: LauncherViewModel, workLock: WorkLock) {
         Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 24.dp)
     ) {
         Spacer(Modifier.height(24.dp))
+        Clock()
+        Spacer(Modifier.height(24.dp))
 
         // Profile tabs: only shown when a work profile exists.
         if (workProfile != null) {
@@ -88,7 +91,7 @@ fun HomeScreen(vm: LauncherViewModel, workLock: WorkLock) {
                 color = Color.White,
                 fontSize = 22.sp,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
-                    .combinedClickable(onClick = { vm.openSecureFolder() }),
+                    .clickable { vm.openSecureFolder() },
             )
         }
 
