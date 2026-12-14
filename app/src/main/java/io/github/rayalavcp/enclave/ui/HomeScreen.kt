@@ -22,9 +22,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rayalavcp.enclave.security.WorkLock
 import io.github.rayalavcp.enclave.data.AppEntry
+import io.github.rayalavcp.enclave.data.Profile
 import io.github.rayalavcp.enclave.data.ProfileKind
 
-private enum class Tab(val label: String) { PERSONAL("Personal"), WORK("Work") }
+internal enum class Tab(val label: String) { PERSONAL("Personal"), WORK("Work") }
 
 @Composable
 fun HomeScreen(vm: LauncherViewModel, workLock: WorkLock) {
@@ -52,6 +53,37 @@ fun HomeScreen(vm: LauncherViewModel, workLock: WorkLock) {
         }
     }
 
+    HomeContent(
+        state = state,
+        tab = tab,
+        workUnlocked = workLock.isUnlocked,
+        query = query,
+        onQueryChange = { query = it },
+        onSelectTab = ::selectTab,
+        onSetWorkPaused = vm::setPaused,
+        onOpenSecureFolder = { vm.openSecureFolder() },
+        onLaunch = vm::launch,
+        onAppInfo = vm::appInfo,
+    )
+}
+
+/**
+ * Stateless home screen: draws [state] and reports taps through callbacks.
+ * Kept separate from [HomeScreen] so it can be rendered in screenshot tests.
+ */
+@Composable
+internal fun HomeContent(
+    state: LauncherState,
+    tab: Tab,
+    workUnlocked: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSelectTab: (Tab) -> Unit,
+    onSetWorkPaused: (Profile, Boolean) -> Unit,
+    onOpenSecureFolder: () -> Unit,
+    onLaunch: (AppEntry) -> Unit,
+    onAppInfo: (AppEntry) -> Unit,
+) {
     val workProfile = state.profiles.firstOrNull { it.kind == ProfileKind.WORK }
     val visible = state.apps
         .filter { if (tab == Tab.WORK) it.profileKind == ProfileKind.WORK else it.profileKind != ProfileKind.WORK }
@@ -68,8 +100,11 @@ fun HomeScreen(vm: LauncherViewModel, workLock: WorkLock) {
         if (workProfile != null) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Tab.entries.forEach { t ->
-                    TextButton(onClick = { selectTab(t) }) {
-                        Text(if (t == Tab.WORK && !workLock.isUnlocked) "🔒 ${t.label}" else t.label, color = if (tab == t) Color.White else Color.White.copy(alpha = 0.5f))
+                    TextButton(onClick = { onSelectTab(t) }) {
+                        Text(
+                            if (t == Tab.WORK && !workUnlocked) "🔒 ${t.label}" else t.label,
+                            color = if (tab == t) Color.White else Color.White.copy(alpha = 0.5f),
+                        )
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -78,7 +113,7 @@ fun HomeScreen(vm: LauncherViewModel, workLock: WorkLock) {
                     Spacer(Modifier.width(8.dp))
                     Switch(
                         checked = !workProfile.paused,
-                        onCheckedChange = { on -> vm.setPaused(workProfile, paused = !on) },
+                        onCheckedChange = { on -> onSetWorkPaused(workProfile, !on) },
                     )
                 }
             }
@@ -91,7 +126,7 @@ fun HomeScreen(vm: LauncherViewModel, workLock: WorkLock) {
                 color = Color.White,
                 fontSize = 22.sp,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
-                    .clickable { vm.openSecureFolder() },
+                    .clickable { onOpenSecureFolder() },
             )
         }
 
@@ -101,16 +136,16 @@ fun HomeScreen(vm: LauncherViewModel, workLock: WorkLock) {
         }
 
         LazyColumn(Modifier.weight(1f)) {
-            items(visible, key = { it.key }) { app -> AppRow(app, vm) }
+            items(visible, key = { it.key }) { app -> AppRow(app, onLaunch, onAppInfo) }
         }
 
         OutlinedTextField(
             value = query,
-            onValueChange = { query = it },
+            onValueChange = onQueryChange,
             placeholder = { Text("Search") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { visible.firstOrNull()?.let(vm::launch); query = "" }),
+            keyboardActions = KeyboardActions(onGo = { visible.firstOrNull()?.let(onLaunch); onQueryChange("") }),
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
         )
     }
@@ -118,13 +153,13 @@ fun HomeScreen(vm: LauncherViewModel, workLock: WorkLock) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppRow(app: AppEntry, vm: LauncherViewModel) {
+private fun AppRow(app: AppEntry, onLaunch: (AppEntry) -> Unit, onAppInfo: (AppEntry) -> Unit) {
     Text(
         text = app.label + if (app.profileKind == ProfileKind.WORK) "  ·work" else "",
         color = Color.White,
         fontSize = 22.sp,
         modifier = Modifier.fillMaxWidth()
-            .combinedClickable(onClick = { vm.launch(app) }, onLongClick = { vm.appInfo(app) })
+            .combinedClickable(onClick = { onLaunch(app) }, onLongClick = { onAppInfo(app) })
             .padding(vertical = 10.dp),
     )
 }
