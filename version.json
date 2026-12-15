@@ -1,8 +1,9 @@
 {
-  "versionCode": 16,
-  "versionName": "0.2.16",
-  "commit": "7a1936c",
-  "sha256": "d42bfd0133059a721d6ce53883c9d72d5b7d73ee16c55b7a75937f2d023a7366",
-  "size": 25718264,
-  "notes": "Cleaner settings without helper text. Recent apps now include apps opened from anywhere (needs Usage access) and refresh every time you return home."
+  "versionCode": 17,
+  "versionName": "0.2.17",
+  "commit": "4b23522",
+  "sha256": "728dff2fb918cdcbfafdab8efbe3b78228e077b7d7130da690db494c38754180",
+  "size": 25735102,
+  "notes": "Fixes updates that didn't install.",
+  "apk": "Enclave-17.apk"
 }
