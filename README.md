@@ -1,3 +1,3 @@
 # Enclave APK
 
-Debug build of commit 48a62c8 on main. Download: Enclave.apk
+Debug build of commit c28ef33 on main. Download: Enclave.apk
