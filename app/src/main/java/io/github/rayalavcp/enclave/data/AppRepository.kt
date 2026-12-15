@@ -2,9 +2,6 @@ package io.github.rayalavcp.enclave.data
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.graphics.drawable.toBitmap
 import android.content.pm.LauncherApps
 import android.os.Build
 import android.os.Process
@@ -15,7 +12,7 @@ import android.os.UserManager
  * Reads apps for every profile the system exposes to the launcher
  * (personal, work profile, and anything else LauncherApps returns).
  */
-class AppRepository(context: Context) {
+class AppRepository(private val context: Context) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val userManager = context.getSystemService(UserManager::class.java)
     private val me: UserHandle = Process.myUserHandle()
@@ -24,7 +21,20 @@ class AppRepository(context: Context) {
         Profile(user = user, kind = kindOf(user), paused = userManager.isQuietModeEnabled(user))
     }
 
-    fun apps(): List<AppEntry> = profiles()
+    fun apps(): List<AppEntry> = (listedApps() + listOfNotNull(secureFolderIfHidden()))
+        .sortedBy { it.label.lowercase() }
+
+    /**
+     * Samsung Secure Folder is usually in the app list. If the phone hides it there but it can
+     * still be opened, add it, so it behaves like any other app (home screen, icon, search).
+     */
+    private fun secureFolderIfHidden(): AppEntry? {
+        val component = SecureFolder.launchIntent(context)?.component ?: return null
+        if (launcherApps.getActivityList(SecureFolder.PACKAGE, me).isNotEmpty()) return null
+        return AppEntry("Secure Folder", component, me, ProfileKind.PERSONAL, userManager.getSerialNumberForUser(me))
+    }
+
+    private fun listedApps(): List<AppEntry> = profiles()
         .filterNot { it.paused }
         .flatMap { profile ->
             launcherApps.getActivityList(null, profile.user).map { info ->
@@ -37,19 +47,18 @@ class AppRepository(context: Context) {
                 )
             }
         }
-        .sortedBy { it.label.lowercase() }
-
-    /** The app's icon, with the work badge for work apps. */
-    fun icon(app: AppEntry, sizePx: Int): ImageBitmap? = runCatching {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(app.component)
-        launcherApps.resolveActivity(intent, app.user)
-            ?.getBadgedIcon(0)
-            ?.toBitmap(sizePx, sizePx)
-            ?.asImageBitmap()
-    }.getOrNull()
 
     fun launch(app: AppEntry) {
-        launcherApps.startMainActivity(app.component, app.user, null, null)
+        try {
+            launcherApps.startMainActivity(app.component, app.user, null, null)
+        } catch (e: RuntimeException) {
+            // Apps missing from the launcher list (e.g. a hidden Secure Folder) can still
+            // be opened by package, in the personal profile only.
+            if (app.user != me) throw e
+            context.packageManager.getLaunchIntentForPackage(app.component.packageName)
+                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ?.let(context::startActivity)
+        }
     }
 
     fun openAppInfo(app: AppEntry) {

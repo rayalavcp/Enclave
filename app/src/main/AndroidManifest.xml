@@ -1,15 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Android 11+ package visibility: see every app that has a launcher icon
-         (this also covers Samsung Secure Folder). -->
     <!-- Calm wallpapers: lets the app set the system wallpaper. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
+    <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
+
+    <!-- Android 11+ package visibility. -->
     <queries>
+        <!-- Every app with a launcher icon (this also covers Samsung Secure Folder). -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Icon packs (Nova / ADW format). -->
+        <intent><action android:name="org.adw.launcher.THEMES" /></intent>
+        <intent><action android:name="com.novalauncher.THEME" /></intent>
+        <intent><action android:name="com.gau.go.launcherex.theme" /></intent>
+        <!-- Drive mode defaults: the phone app. -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
         </intent>
     </queries>
 
@@ -28,13 +39,39 @@
             android:excludeFromRecents="true"
             android:clearTaskOnLaunch="true"
             android:resumeWhilePausing="true"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Live wallpaper with weather effects. -->
+        <service
+            android:name=".wallpaper.EnclaveWallpaperService"
+            android:exported="true"
+            android:label="@string/live_wallpaper_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper" />
+        </service>
+
+        <!-- Quick Settings tile: Drive mode. -->
+        <service
+            android:name=".drive.DriveTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_drive"
+            android:label="@string/drive_mode"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

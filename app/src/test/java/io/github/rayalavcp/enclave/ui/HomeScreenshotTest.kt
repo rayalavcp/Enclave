@@ -11,14 +11,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
-import io.github.rayalavcp.enclave.data.AppEntry
-import io.github.rayalavcp.enclave.data.BuiltInWidget
-import io.github.rayalavcp.enclave.data.Profile
-import io.github.rayalavcp.enclave.data.ProfileKind
-import io.github.rayalavcp.enclave.data.Settings
+import io.github.rayalavcp.enclave.data.*
+import io.github.rayalavcp.enclave.drive.DriveScreen
 import io.github.rayalavcp.enclave.ui.theme.EnclaveTheme
-import io.github.rayalavcp.enclave.ui.theme.Palettes
+import io.github.rayalavcp.enclave.ui.theme.Themes
+import io.github.rayalavcp.enclave.wallpaper.CalmScene
 import io.github.rayalavcp.enclave.wallpaper.CalmWallpapers
+import io.github.rayalavcp.enclave.wallpaper.WeatherEffects
 import io.github.rayalavcp.enclave.widgets.WidgetLine
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +25,7 @@ import org.junit.Test
 /**
  * Renders the real screens with sample apps (no phone needed).
  * Run: ./gradlew recordPaparazziDebug  → images in app/src/test/snapshots/images
- * Backgrounds are Enclave's own calm wallpapers; widget lines use sample text.
+ * Sample apps have no icons, so their first letter is shown instead.
  */
 class HomeScreenshotTest {
     @get:Rule
@@ -34,72 +33,92 @@ class HomeScreenshotTest {
 
     private val user = Process.myUserHandle()
 
-    private fun app(label: String, kind: ProfileKind) =
-        AppEntry(label, ComponentName("sample.${label.lowercase()}", "Main"), user, kind,
+    private fun app(label: String, kind: ProfileKind = ProfileKind.PERSONAL) =
+        AppEntry(label, ComponentName("sample.${label.lowercase().replace(" ", "")}", "Main"), user, kind,
             userSerial = if (kind == ProfileKind.WORK) 10 else 0)
 
-    private val personal = listOf("Calculator", "Camera", "Chrome", "Clock", "Contacts", "Gallery",
-        "Gmail", "Maps", "Messages", "Phone", "Play Store", "Settings", "Spotify", "YouTube")
-        .map { app(it, ProfileKind.PERSONAL) }
-    private val work = listOf("Calendar", "Chrome", "Drive", "Gmail", "Outlook", "Slack", "Teams")
-        .map { app(it, ProfileKind.WORK) }
+    private val personal = listOf("Calculator", "Camera", "Chrome", "Clock", "Contacts", "Gallery", "Gmail", "Maps",
+        "Messages", "Phone", "Play Store", "Secure Folder", "Settings", "Spotify", "YouTube").map { app(it) }
+    private val work = listOf("Calendar", "Chrome", "Drive", "Gmail", "Outlook", "Slack", "Teams").map { app(it, ProfileKind.WORK) }
+    private fun keys(vararg names: String) = names.map { n -> personal.first { it.label == n }.key }
 
-    private fun state(workPaused: Boolean = false) = LauncherState(
-        apps = personal + if (workPaused) emptyList() else work,
-        profiles = listOf(
-            Profile(user, ProfileKind.PERSONAL, paused = false),
-            Profile(user, ProfileKind.WORK, paused = workPaused),
-        ),
-        secureFolderAvailable = true,
-        quickBar = listOf("Phone", "Messages", "Camera", "Chrome").map { n ->
-            QuickApp(personal.first { it.label == n }, icon = null)
-        },
+    private val state = LauncherState(
+        apps = personal + work,
+        profiles = listOf(Profile(user, ProfileKind.PERSONAL, false), Profile(user, ProfileKind.WORK, false)),
+    )
+
+    private fun settings(theme: String, mode: Mode, scene: String, effect: Effect = Effect.NONE, icons: IconPosition = IconPosition.LEFT) = Settings(
+        mode = mode, themeId = theme, scene = scene, effect = effect, iconPosition = icons,
+        homeApps = keys("Messages", "Maps", "Spotify", "Camera", "Secure Folder"),
+        quickBar = keys("Phone", "Chrome", "Gallery", "Settings"),
     )
 
     @Composable
-    private fun Frame(wallpaperId: String, themeId: String, tab: Tab, workPaused: Boolean = false) {
-        EnclaveTheme(Palettes.byId(themeId)) {
+    private fun Themed(s: Settings, content: @Composable () -> Unit) {
+        val dark = s.mode == Mode.DARK
+        EnclaveTheme(Themes.resolve(s, dark), s.font, s.textSize) {
             Box(Modifier.fillMaxSize()) {
-                Wallpaper(wallpaperId)
-                HomeContent(
-                    state = state(workPaused), tab = tab, workUnlocked = tab == Tab.WORK, query = "",
-                    onQueryChange = {}, onSelectTab = {}, onSetWorkPaused = { _, _ -> },
-                    onOpenSecureFolder = {}, onLaunch = {}, onAppInfo = {},
-                    onToggleQuickBar = {}, onOpenSettings = {},
-                    widgetArea = {
-                        WidgetLine("Battery 82%")
-                        WidgetLine("Alarm Tue 7:00 AM")
-                        WidgetLine("Breathe. One thing at a time.")
-                    },
-                )
+                Wallpaper(CalmWallpapers.byId(s.scene), dark, s.effect)
+                content()
             }
         }
     }
 
     @Composable
-    private fun Wallpaper(id: String) {
-        val w = CalmWallpapers.byId(id)!!
-        Image(CalmWallpapers.render(w, 540, 1170).asImageBitmap(), null,
-            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    private fun Wallpaper(scene: CalmScene, dark: Boolean, effect: Effect) {
+        val bmp = CalmWallpapers.render(scene, dark, 540, 1170)
+        WeatherEffects.still(android.graphics.Canvas(bmp), effect, 540, 1170, dark)
+        Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
 
-    @Test fun home_nightSea_moon() = paparazzi.snapshot { Frame("night_sea", "moon", Tab.PERSONAL) }
-    @Test fun home_forest_sage() = paparazzi.snapshot { Frame("forest", "sage", Tab.PERSONAL) }
-    @Test fun home_sand_paper() = paparazzi.snapshot { Frame("sand", "paper", Tab.PERSONAL) }
-    @Test fun work_dusk_lavender() = paparazzi.snapshot { Frame("dusk", "lavender", Tab.WORK) }
-    @Test fun work_paused_mist() = paparazzi.snapshot { Frame("mist", "moon", Tab.WORK, workPaused = true) }
+    @Composable
+    private fun Home(s: Settings) = Themed(s) {
+        HomeContent(
+            state = state, settings = s, actions = AppActions(),
+            onOpenDrawer = {}, onOpenWork = {}, onOpenSettings = {}, onOpenPhoneSettings = {}, onOpenDrive = {},
+            widgetArea = { WidgetLine("Battery 82%"); WidgetLine("Alarm Tue 7:00 AM") },
+        )
+    }
 
-    @Test fun settings() = paparazzi.snapshot {
-        EnclaveTheme(Palettes.byId("moon")) {
-            Box(Modifier.fillMaxSize()) {
-                Wallpaper("night_sea")
-                SettingsScreen(
-                    settings = Settings("moon", emptyList(), setOf(BuiltInWidget.BATTERY, BuiltInWidget.ALARM), emptyList(), ""),
-                    hostedWidgets = listOf(HostedWidget(1, "Weather")),
-                    onTheme = {}, onWallpaper = { _, _ -> }, onBuiltInWidget = { _, _ -> }, onNote = {},
-                    onAddAppWidget = {}, onRemoveAppWidget = {}, onClose = {},
-                )
-            }
+    @Test fun home_dark_sea_rain() = paparazzi.snapshot { Home(settings("slate", Mode.DARK, "sea", Effect.RAIN)) }
+    @Test fun home_light_forest() = paparazzi.snapshot { Home(settings("sage", Mode.LIGHT, "forest")) }
+    @Test fun home_dark_dusk_fireflies_centered() = paparazzi.snapshot {
+        Home(settings("lavender", Mode.DARK, "dusk", Effect.FIREFLIES, IconPosition.NONE).copy(
+            alignment = Align.CENTER, font = FontChoice.SERIF, quickBarPosition = QuickBarPosition.TOP))
+    }
+    @Test fun home_light_dunes_snow() = paparazzi.snapshot { Home(settings("ember", Mode.LIGHT, "dunes", Effect.SNOW, IconPosition.RIGHT)) }
+
+    @Test fun drawer_dark() = paparazzi.snapshot {
+        val s = settings("slate", Mode.DARK, "mist", Effect.FOG)
+        Themed(s) {
+            DrawerContent(state, s, Tab.PERSONAL, workUnlocked = false, query = "", onQueryChange = {},
+                onSelectTab = {}, onSetWorkPaused = { _, _ -> }, actions = AppActions(), onClose = {})
+        }
+    }
+
+    @Test fun drive() = paparazzi.snapshot {
+        EnclaveTheme(Themes.resolve(Settings(mode = Mode.DARK), true)) {
+            DriveScreen(personal.filter { it.label in listOf("Maps", "Spotify", "Phone", "Messages") },
+                customised = false, onLaunch = {}, onExit = {})
+        }
+    }
+
+    @Test fun settings_light() = paparazzi.snapshot {
+        val s = settings("slate", Mode.LIGHT, "sea")
+        Themed(s) {
+            SettingsScreen(s, dark = false, hostedWidgets = emptyList(), iconPacks = emptyList(), liveWallpaperActive = false,
+                phoneSettings = listOf(PhoneSetting("All settings", ""), PhoneSetting("Wi-Fi", ""), PhoneSetting("Display", "")),
+                actions = object : SettingsActions {
+                    override val prefs = LauncherPrefs(paparazzi.context)
+                    override fun setStillWallpaper(scene: CalmScene, lockScreenToo: Boolean) {}
+                    override fun setLiveWallpaper() {}
+                    override fun addAppWidget() {}
+                    override fun removeAppWidget(id: Int) {}
+                    override fun openPhoneSetting(action: String) {}
+                    override fun openDrive() {}
+                    override fun findIconPacks() {}
+                    override fun close() {}
+                })
         }
     }
 }

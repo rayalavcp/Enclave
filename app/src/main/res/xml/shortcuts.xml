@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the Enclave icon → Drive mode. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="drive"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_drive"
+        android:shortcutShortLabel="@string/drive_mode"
+        android:shortcutLongLabel="@string/drive_mode">
+        <intent
+            android:action="io.github.rayalavcp.enclave.DRIVE"
+            android:targetPackage="io.github.rayalavcp.enclave"
+            android:targetClass="io.github.rayalavcp.enclave.MainActivity" />
+    </shortcut>
+</shortcuts>

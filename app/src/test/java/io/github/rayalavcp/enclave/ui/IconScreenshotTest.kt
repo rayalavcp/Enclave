@@ -18,7 +18,14 @@ class IconScreenshotTest {
         showSystemUi = false,
     )
 
-    @Test fun appIcon() {
+    @Test fun appIconLight() = render(night = false)
+    @Test fun appIconDark() = render(night = true)
+
+    private fun render(night: Boolean) {
+        paparazzi.unsafeUpdateConfig(
+            DeviceConfig.PIXEL_5.copy(screenWidth = 400, screenHeight = 900,
+                nightMode = if (night) com.android.resources.NightMode.NIGHT else com.android.resources.NightMode.NOTNIGHT)
+        )
         val ctx = paparazzi.context
         val px = (96 * ctx.resources.displayMetrics.density).toInt()
         val row = LinearLayout(ctx).apply {

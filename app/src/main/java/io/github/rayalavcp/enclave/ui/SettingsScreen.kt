@@ -11,155 +11,241 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.rayalavcp.enclave.data.BuiltInWidget
-import io.github.rayalavcp.enclave.data.Settings
+import io.github.rayalavcp.enclave.data.*
+import io.github.rayalavcp.enclave.icons.IconPackInfo
 import io.github.rayalavcp.enclave.ui.theme.LocalPalette
-import io.github.rayalavcp.enclave.ui.theme.Palettes
-import io.github.rayalavcp.enclave.wallpaper.CalmWallpaper
+import io.github.rayalavcp.enclave.ui.theme.Themes
+import io.github.rayalavcp.enclave.wallpaper.CalmScene
 import io.github.rayalavcp.enclave.wallpaper.CalmWallpapers
+import io.github.rayalavcp.enclave.wallpaper.WeatherEffects
 
 /** One hosted Android widget, as listed in Settings. */
 data class HostedWidget(val id: Int, val label: String)
 
+/** A shortcut into the phone's own Settings app. */
+data class PhoneSetting(val label: String, val action: String)
+
+/** Everything the settings screen can change. Implemented by MainActivity. */
+interface SettingsActions {
+    val prefs: LauncherPrefs
+    fun setStillWallpaper(scene: CalmScene, lockScreenToo: Boolean)
+    fun setLiveWallpaper()
+    fun addAppWidget()
+    fun removeAppWidget(id: Int)
+    fun openPhoneSetting(action: String)
+    fun openDrive()
+    fun findIconPacks()
+    fun close()
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: Settings,
+    dark: Boolean,
     hostedWidgets: List<HostedWidget>,
-    onTheme: (String) -> Unit,
-    onWallpaper: (CalmWallpaper, lockScreenToo: Boolean) -> Unit,
-    onBuiltInWidget: (String, Boolean) -> Unit,
-    onNote: (String) -> Unit,
-    onAddAppWidget: () -> Unit,
-    onRemoveAppWidget: (Int) -> Unit,
-    onClose: () -> Unit,
+    iconPacks: List<IconPackInfo>,
+    liveWallpaperActive: Boolean,
+    phoneSettings: List<PhoneSetting>,
+    actions: SettingsActions,
 ) {
     val palette = LocalPalette.current
-    var confirmWallpaper by remember { mutableStateOf<CalmWallpaper?>(null) }
+    val prefs = actions.prefs
+    var confirmStill by remember { mutableStateOf<CalmScene?>(null) }
 
     LazyColumn(
-        Modifier.fillMaxSize().background(palette.panel).systemBarsPadding().imePadding()
-            .padding(horizontal = 24.dp),
+        Modifier.fillMaxSize().background(palette.panel).systemBarsPadding().imePadding().padding(horizontal = 24.dp),
     ) {
         item {
-            Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Settings", fontSize = 32.sp, fontWeight = FontWeight.Light, modifier = Modifier.weight(1f))
-                TextButton(onClick = onClose) { Text("Done") }
+                TextButton(onClick = actions::close) { Text("Done") }
             }
         }
 
-        // Themes
-        item { Section("Theme") }
+        // ── Appearance ─────────────────────────────────────────
+        item { Section("Appearance") }
         item {
+            Label("Mode")
+            Chips(Mode.entries, settings.mode, { it.label }, prefs::setMode)
+        }
+        item {
+            Label("Theme")
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(Palettes.all) { p ->
-                    val selected = p.id == settings.themeId
-                    Column(
-                        Modifier.clickable { onTheme(p.id) }.padding(4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
+                items(Themes.all) { t ->
+                    val selected = t.id == settings.themeId
+                    val p = if (dark) t.darkMode else t.lightMode
+                    Column(Modifier.clickable { prefs.setTheme(t.id) }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
                             Modifier.size(44.dp).clip(CircleShape)
-                                .background(if (p.lightText) androidx.compose.ui.graphics.Color(0xFF20262C) else androidx.compose.ui.graphics.Color(0xFFEDE8E1))
+                                .background(if (dark) Color(0xFF20262C) else Color(0xFFEDE8E1))
                                 .border(if (selected) 3.dp else 1.dp, if (selected) palette.accent else palette.faint, CircleShape),
                             contentAlignment = Alignment.Center,
-                        ) { Box(Modifier.size(16.dp).clip(CircleShape).background(p.accent)) }
-                        Text(p.name, fontSize = 13.sp, color = if (selected) palette.text else palette.dim,
-                            modifier = Modifier.padding(top = 6.dp))
+                        ) { Text("Aa", color = p.text, fontSize = 15.sp) }
+                        Text(t.name, fontSize = 13.sp, color = if (selected) palette.text else palette.dim, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
             }
         }
-
-        // Wallpapers
-        item { Section("Calm wallpapers") }
+        item { Label("Text colour"); Swatches(settings.textColor, prefs::setTextColor) }
+        item { Label("Accent colour"); Swatches(settings.accentColor, prefs::setAccentColor) }
         item {
-            Text("Setting a wallpaper also picks a theme that reads well on it.",
-                color = palette.dim, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(CalmWallpapers.all) { w ->
-                    val thumb = remember(w.id) { CalmWallpapers.render(w, 180, 380).asImageBitmap() }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Image(
-                            thumb, contentDescription = w.name, contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(width = 90.dp, height = 190.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(BorderStroke(1.dp, palette.faint), RoundedCornerShape(14.dp))
-                                .clickable { confirmWallpaper = w },
-                        )
-                        Text(w.name, fontSize = 13.sp, color = palette.dim, modifier = Modifier.padding(top = 6.dp))
-                    }
+            Label("Font")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FontChoice.entries.forEach { f ->
+                    FilterChip(
+                        selected = settings.font == f, onClick = { prefs.setFont(f) },
+                        label = { Text(f.label, fontFamily = Themes.fontFamily(f)) },
+                    )
                 }
             }
         }
+        item {
+            Label("Text size")
+            val sizes = listOf(0.9f to "Small", 1f to "Normal", 1.15f to "Large", 1.3f to "Extra large")
+            Chips(sizes.map { it.first }, sizes.minBy { kotlin.math.abs(it.first - settings.textSize) }.first,
+                { v -> sizes.first { it.first == v }.second }, prefs::setTextSize)
+        }
 
-        // Built-in widgets
+        // ── Home layout ────────────────────────────────────────
+        item { Section("Home screen") }
+        item { SwitchRow("Show clock", settings.showClock, prefs::setShowClock) }
+        item { Label("App icons"); Chips(IconPosition.entries, settings.iconPosition, { it.label }, prefs::setIconPosition) }
+        item { Label("Align apps"); Chips(Align.entries, settings.alignment, { it.label }, prefs::setAlignment) }
+        item { Label("Quick bar"); Chips(QuickBarPosition.entries, settings.quickBarPosition, { it.label }, prefs::setQuickBarPosition) }
+        item { Hint("Choose home apps in All apps: long-press an app → Add to home. Long-press a home app to reorder it.") }
+
+        // ── Icons ──────────────────────────────────────────────
+        item { Section("Icons") }
+        item {
+            Label("Built-in styles")
+            Chips(IconPackId.builtIn.map { it.first }, settings.iconPack.takeIf { s -> IconPackId.builtIn.any { it.first == s } },
+                { id -> IconPackId.builtIn.first { it.first == id }.second }, prefs::setIconPack)
+            Hint("Styles recolour each app's own icon.")
+        }
+        item {
+            Label("Installed icon packs")
+            if (iconPacks.isEmpty()) {
+                Hint("None installed. Icon packs made for Nova or other launchers work here.")
+            }
+            iconPacks.forEach { pack ->
+                Row(Modifier.fillMaxWidth().clickable { prefs.setIconPack(pack.packageName) }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(pack.label, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                    if (settings.iconPack == pack.packageName) Icon(Icons.Outlined.Check, null, tint = palette.accent)
+                }
+            }
+            OutlinedButton(onClick = actions::findIconPacks, modifier = Modifier.padding(top = 4.dp)) { Text("Find icon packs") }
+            Hint("Custom icon for one app: long-press it → Change icon.")
+        }
+
+        // ── Wallpaper ──────────────────────────────────────────
+        item { Section("Wallpaper") }
+        item {
+            Label("Scene (follows light / dark mode)")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(CalmWallpapers.all) { scene ->
+                    val selected = scene.id == settings.scene
+                    val thumb = remember(scene.id, dark, settings.effect) {
+                        CalmWallpapers.render(scene, dark, 180, 380).also {
+                            WeatherEffects.still(android.graphics.Canvas(it), settings.effect, 180, 380, dark)
+                        }.asImageBitmap()
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(thumb, contentDescription = scene.name, contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(width = 84.dp, height = 176.dp).clip(RoundedCornerShape(14.dp))
+                                .border(BorderStroke(if (selected) 3.dp else 1.dp, if (selected) palette.accent else palette.faint), RoundedCornerShape(14.dp))
+                                .clickable { prefs.setScene(scene.id); prefs.setTheme(scene.themeId) })
+                        Text(scene.name, fontSize = 13.sp, color = if (selected) palette.text else palette.dim, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+            Hint("Picking a scene also picks a matching theme.")
+        }
+        item { Label("Weather effect"); Chips(Effect.entries, settings.effect, { it.label }, prefs::setEffect) }
+        item {
+            Spacer(Modifier.height(8.dp))
+            if (liveWallpaperActive) {
+                Hint("Enclave's live wallpaper is on: changes show right away.")
+            } else {
+                Button(onClick = actions::setLiveWallpaper) { Text("Use as live wallpaper") }
+                Hint("Animated, and switches light / dark with your phone. Android asks you to confirm.")
+            }
+            OutlinedButton(onClick = { confirmStill = CalmWallpapers.byId(settings.scene) }, modifier = Modifier.padding(top = 4.dp)) {
+                Text("Set as still wallpaper")
+            }
+        }
+
+        // ── Widgets ────────────────────────────────────────────
         item { Section("Widgets") }
         BuiltInWidget.all.forEach { (id, name) ->
-            item(key = "builtin_$id") {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = id in settings.builtInWidgets, onCheckedChange = { onBuiltInWidget(id, it) })
-                }
-            }
+            item(key = "builtin_$id") { SwitchRow(name, id in settings.builtInWidgets) { prefs.setBuiltInWidget(id, it) } }
         }
         if (BuiltInWidget.NOTE in settings.builtInWidgets) {
             item {
                 var draft by remember(settings.note) { mutableStateOf(settings.note) }
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it.take(80); onNote(draft) },
-                    label = { Text("Note text") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                )
+                OutlinedTextField(value = draft, onValueChange = { draft = it.take(80); prefs.setNote(draft) },
+                    label = { Text("Note text") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
             }
+        }
+        item { Label("From other apps") }
+        items(hostedWidgets, key = { "app_${it.id}" }) { w ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(w.label, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { actions.removeAppWidget(w.id) }) { Text("Remove") }
+            }
+        }
+        item { OutlinedButton(onClick = actions::addAppWidget, modifier = Modifier.padding(vertical = 4.dp)) { Text("Add widget") } }
+
+        // ── Drive mode ─────────────────────────────────────────
+        item { Section("Drive mode") }
+        item {
+            Button(onClick = actions::openDrive) { Text("Open drive mode") }
+            Hint(if (settings.driveApps.isEmpty()) "Apps: chosen automatically (maps, music, phone, messages)."
+                 else "Apps: ${settings.driveApps.size} chosen. Long-press an app → Add to / Remove from drive mode.")
+            if (settings.driveApps.isNotEmpty()) TextButton(onClick = prefs::resetDriveApps) { Text("Choose automatically again") }
+            Hint("Quick access: add the Drive mode tile to Quick Settings (swipe down twice → edit), or long-press the Enclave icon.")
         }
 
-        // Android app widgets
+        // ── Phone settings ─────────────────────────────────────
+        item { Section("Phone settings") }
         item {
-            Text("From other apps", color = palette.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-        }
-        items(hostedWidgets, key = { "app_${it.id}" }) { w ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(w.label, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { onRemoveAppWidget(w.id) }) { Text("Remove") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                phoneSettings.forEach { s -> AssistChip(onClick = { actions.openPhoneSetting(s.action) }, label = { Text(s.label) }) }
             }
-        }
-        item {
-            OutlinedButton(onClick = onAddAppWidget, modifier = Modifier.padding(vertical = 8.dp)) { Text("Add widget") }
         }
 
         item {
             Section("Tips")
-            Tip("Long-press an app to add it to the quick bar (up to 5).")
-            Tip("Swipe left for Work apps, right for Personal.")
-            Tip("Long-press the clock to open these settings.")
-            Spacer(Modifier.height(32.dp))
+            Hint("Swipe up on home for All apps. Swipe left for Work apps.")
+            Hint("Long-press the clock to open these settings.")
+            Spacer(Modifier.height(40.dp))
         }
     }
 
-    confirmWallpaper?.let { w ->
+    confirmStill?.let { scene ->
         AlertDialog(
-            onDismissRequest = { confirmWallpaper = null },
-            title = { Text("Set “${w.name}”") },
-            text = { Text("Use it on the home screen only, or on the lock screen too?") },
-            confirmButton = {
-                TextButton(onClick = { confirmWallpaper = null; onWallpaper(w, true) }) { Text("Home and lock") }
-            },
+            onDismissRequest = { confirmStill = null },
+            title = { Text("Set “${scene.name}”") },
+            text = { Text("A still picture in the current ${if (dark) "dark" else "light"} look. Home screen only, or the lock screen too?") },
+            confirmButton = { TextButton(onClick = { confirmStill = null; actions.setStillWallpaper(scene, true) }) { Text("Home and lock") } },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { confirmWallpaper = null }) { Text("Cancel") }
-                    TextButton(onClick = { confirmWallpaper = null; onWallpaper(w, false) }) { Text("Home only") }
+                    TextButton(onClick = { confirmStill = null }) { Text("Cancel") }
+                    TextButton(onClick = { confirmStill = null; actions.setStillWallpaper(scene, false) }) { Text("Home only") }
                 }
             },
         )
@@ -169,12 +255,51 @@ fun SettingsScreen(
 @Composable
 private fun Section(title: String) {
     Text(title, fontSize = 13.sp, color = LocalPalette.current.accent, fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
+        modifier = Modifier.padding(top = 28.dp, bottom = 6.dp))
 }
 
 @Composable
-private fun Tip(text: String) {
-    Text("• $text", color = LocalPalette.current.dim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 3.dp))
+private fun Label(text: String) {
+    Text(text, fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, color = LocalPalette.current.dim, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(vertical = 3.dp))
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 18.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> Chips(options: List<T>, selected: T?, label: (T) -> String, onSelect: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) }) }
+    }
+}
+
+/** "Theme" plus colour swatches. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Swatches(selected: Int?, onSelect: (Int?) -> Unit) {
+    val palette = LocalPalette.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("Theme") })
+        Themes.swatches.forEach { c ->
+            val isSel = c == selected
+            Box(
+                Modifier.size(32.dp).clip(CircleShape).background(Color(c))
+                    .border(if (isSel) 3.dp else 1.dp, if (isSel) palette.accent else palette.faint, CircleShape)
+                    .clickable { onSelect(c) }
+            )
+        }
+    }
 }
 
 /** Picker for Android app widgets. */

@@ -2,20 +2,19 @@
 
 A minimal Android home-screen launcher (Kotlin + Jetpack Compose) with:
 
-- A text-only app list with search (press Enter to open the first match)
-- **Quick launch bar**: long-press any app → "Add to quick bar" (up to 5 icons above the search box)
-- **Swipe** left for Work apps (asks for the fingerprint), right for Personal
-- **Widgets**: built-in one-line widgets (battery, next alarm, a short note) and standard Android widgets from other apps
-- **Themes**: Moon, Sage, Lavender, Ember (light text) and Paper (dark text)
-- **Calm wallpapers** drawn by the app (Night sea, Forest, Dusk, Mist, Ember, Sand, Morning); setting one also picks a matching theme
-- Settings: tap **⋯** next to the clock, or long-press the clock
-- **Work profile** support: separate Personal / Work tabs and a switch that pauses or resumes work apps
-- **Fingerprint lock on the Work tab**: on Android 11+ the device PIN/pattern works as a fallback, and the tab locks again after the launcher has been in the background for 30 seconds
-- A **Samsung Secure Folder** shortcut on Galaxy devices that have it
-
-## Requirements
-- Android Studio (recent stable), JDK 17
-- Device or emulator on Android 10 (API 29) or newer
+- **Home screen with only the apps you choose**; everything else is in **All apps** (swipe up, or tap "All apps")
+- **All apps**: search, Personal / Work tabs, swipe between them
+- **Quick launch bar**: up to 5 icons, at the bottom, under the clock, or hidden
+- **Work profile**: swipe left for Work apps; fingerprint lock; pause / resume work apps
+- **Samsung Secure Folder** shows as a normal app (real icon; can go on home)
+- **Appearance**: Light / Dark / Follow phone; Slate, Sage, Lavender and Ember themes (each with light and dark versions); custom text and accent colours; five fonts; four text sizes
+- **Layout**: app icons left, right or off; align left / centre / right; show or hide the clock
+- **Icons**: built-in styles (Greyscale, Tinted, Soft), installed icon packs (Nova / ADW format), and a custom icon for any app from your photos
+- **Calm wallpapers**: five scenes in light and dark versions, as a still picture or a **live wallpaper** with weather effects (rain, snow, fog, stars, fireflies) that follows light / dark mode
+- **Widgets**: built-in (battery, next alarm, note) and Android widgets from other apps
+- **Drive mode**: big tiles and large text, screen stays on; open it from the car button, the Quick Settings tile, or by long-pressing the Enclave icon
+- **Phone settings** one tap away (gear button), plus shortcuts to Wi-Fi, Bluetooth, Display and more in Enclave's settings
+- Light and dark app icon
 
 ## Previews
 `./gradlew recordPaparazziDebug` renders the screens with sample apps into `app/src/test/snapshots/images`.
