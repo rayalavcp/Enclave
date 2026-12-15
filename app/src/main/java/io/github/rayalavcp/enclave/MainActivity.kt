@@ -12,11 +12,23 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.*
+import android.app.WallpaperManager
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import io.github.rayalavcp.enclave.data.WallpaperSource
+import io.github.rayalavcp.enclave.wallpaper.PhotoWallpaper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -32,7 +44,6 @@ import io.github.rayalavcp.enclave.security.WorkLock
 import io.github.rayalavcp.enclave.ui.*
 import io.github.rayalavcp.enclave.ui.theme.EnclaveTheme
 import io.github.rayalavcp.enclave.ui.theme.Themes
-import io.github.rayalavcp.enclave.wallpaper.CalmScene
 import io.github.rayalavcp.enclave.wallpaper.CalmWallpapers
 import io.github.rayalavcp.enclave.widgets.AppWidgetController
 import kotlinx.coroutines.launch
@@ -82,11 +93,24 @@ class MainActivity : FragmentActivity() {
     }
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { resumeCount++ }
 
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            runCatching { PhotoWallpaper.save(this@MainActivity, uri) }
+                .onSuccess { vm.prefs.photoChosen() }
+                .onFailure { toast("Couldn't use that picture") }
+        }
+    }
+
     private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Fully see-through status and navigation bars (no grey scrim behind the buttons).
+        val clear = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = clear, navigationBarStyle = clear)
+        window.isNavigationBarContrastEnforced = false
+        window.isStatusBarContrastEnforced = false
+        LaunchOrigin.attach(window.decorView)
         workLock = WorkLock(this)
         widgets = AppWidgetController(this, vm.prefs)
         customIcons = CustomIcons(this, vm.prefs) { vm.icons.clear() }
@@ -105,7 +129,11 @@ class MainActivity : FragmentActivity() {
                     val lightBars = !palette.dark && screen != Screen.DRIVE
                     isAppearanceLightStatusBars = lightBars
                     isAppearanceLightNavigationBars = lightBars
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    if (settings.hideStatusBar && screen == Screen.HOME) hide(WindowInsetsCompat.Type.statusBars())
+                    else show(WindowInsetsCompat.Type.statusBars())
                 }
+                workLock.relockAfterMs = settings.relock.ms
             }
 
             val iconSource = remember(settings.iconPack, settings.customIcons, palette.accent) {
@@ -113,18 +141,20 @@ class MainActivity : FragmentActivity() {
             }
 
             EnclaveTheme(palette, settings.font, settings.textSize) {
-                CompositionLocalProvider(LocalIconSource provides iconSource) {
+                CompositionLocalProvider(LocalIconSource provides iconSource, LocalFeel provides Feel.of(settings)) {
                     BackHandler(enabled = screen != Screen.HOME) {
                         screen = if (screen == Screen.WIDGET_PICKER) Screen.SETTINGS else Screen.HOME
                     }
                     when (screen) {
-                        Screen.HOME -> HomeRoute(vm, workLock, widgets, customIcons, homeSignal,
-                            onOpenSettings = { page -> settingsPage = page; screen = Screen.SETTINGS }, onOpenDrive = { screen = Screen.DRIVE },
-                            onAllowCalendar = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) })
+                        Screen.HOME -> Box(Modifier.fillMaxSize()) {
+                            WallpaperLayer(settings, dark)
+                            HomeRoute(vm, workLock, widgets, customIcons, homeSignal,
+                                onOpenSettings = { page -> settingsPage = page; screen = Screen.SETTINGS }, onOpenDrive = { screen = Screen.DRIVE },
+                                onAllowCalendar = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) })
+                        }
 
                         Screen.SETTINGS -> {
                             val packs = remember(resumeCount) { IconPack.installed(this@MainActivity) }
-                            val live = remember(resumeCount) { CalmWallpapers.liveIsActive(this@MainActivity) }
                             SettingsScreen(
                                 settings = settings,
                                 dark = dark,
@@ -133,8 +163,9 @@ class MainActivity : FragmentActivity() {
                                 calendarAllowed = remember(resumeCount) { granted(Manifest.permission.READ_CALENDAR) },
                                 isDefaultHome = remember(resumeCount) { isDefaultHome() },
                                 initialPage = settingsPage,
+                                workReport = remember(resumeCount, state.profiles) { vm.describeProfiles() },
                                 iconPacks = packs,
-                                liveWallpaperActive = live,
+                                appLabels = remember(state.apps) { state.apps.associate { it.key to it.label } },
                                 phoneSettings = PHONE_SETTINGS,
                                 actions = settingsActions(dark),
                             )
@@ -153,7 +184,6 @@ class MainActivity : FragmentActivity() {
                             isDefaultHome = remember(resumeCount) { isDefaultHome() },
                             locationAllowed = remember(resumeCount) { granted(Manifest.permission.ACCESS_COARSE_LOCATION) },
                             calendarAllowed = remember(resumeCount) { granted(Manifest.permission.READ_CALENDAR) },
-                            liveWallpaperActive = remember(resumeCount) { CalmWallpapers.liveIsActive(this@MainActivity) },
                             actions = settingsActions(dark),
                             onFinish = { vm.prefs.setSetupDone(true); screen = Screen.HOME; vm.refreshWeather() },
                         )
@@ -181,15 +211,23 @@ class MainActivity : FragmentActivity() {
 
     private fun settingsActions(dark: Boolean) = object : SettingsActions {
         override val prefs: LauncherPrefs get() = vm.prefs
-        override fun setStillWallpaper(scene: CalmScene, lockScreenToo: Boolean) {
+        override fun setPhoneWallpaper() {
             lifecycleScope.launch {
-                val ok = runCatching { CalmWallpapers.applyStill(this@MainActivity, scene, dark, lockScreenToo) }.isSuccess
-                toast(if (ok) "Wallpaper set" else "Couldn't set the wallpaper")
+                val s = vm.settings.value
+                val ok = runCatching {
+                    val photo = if (s.wallpaperSource == WallpaperSource.PHOTO) PhotoWallpaper.load(this@MainActivity) else null
+                    if (photo != null) withContext(Dispatchers.IO) {
+                        WallpaperManager.getInstance(this@MainActivity).setBitmap(photo, null, true,
+                            WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
+                    } else CalmWallpapers.applyStill(this@MainActivity, CalmWallpapers.byId(s.scene), dark, lockScreenToo = true)
+                }.isSuccess
+                toast(if (ok) "Phone wallpaper and lock screen set" else "Couldn't set the phone's wallpaper")
             }
         }
-        override fun setLiveWallpaper() {
-            runCatching { startActivity(CalmWallpapers.liveSetIntent(this@MainActivity)) }
-                .onFailure { toast("This phone can't set live wallpapers from here") }
+        override fun pickWallpaperPhoto() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        override fun setWorkPaused(paused: Boolean) {
+            val p = vm.state.value.profiles.firstOrNull { it.kind == ProfileKind.WORK } ?: return toast("No work profile found")
+            if (!vm.setPaused(p, paused)) toast("Android didn't allow that just now. Try again in a moment.")
         }
         override fun addAppWidget() { settingsPage = SettingsPage.WIDGETS; screen = Screen.WIDGET_PICKER }
         override fun removeAppWidget(id: Int) = widgets.remove(id)

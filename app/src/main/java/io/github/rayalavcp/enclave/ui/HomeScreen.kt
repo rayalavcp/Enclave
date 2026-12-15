@@ -10,7 +10,23 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import io.github.rayalavcp.enclave.data.HomeStyle
+import io.github.rayalavcp.enclave.data.SwipeDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,6 +88,7 @@ fun HomeRoute(
     var tab by remember { mutableStateOf(Tab.PERSONAL) }
     var query by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
+    var searchFocus by remember { mutableStateOf(false) }
 
     // Home button: close the drawer and the menu.
     LaunchedEffect(homeSignal) { drawerOpen = false; menuOpen = false; query = "" }
@@ -111,15 +128,25 @@ fun HomeRoute(
         isQuick = { it.key in settings.quickBar },
         isDrive = { it.key in settings.driveApps },
         hasCustomIcon = { it.key in settings.customIcons },
+        toggleHidden = { prefs.setHidden(it.key, it.key !in settings.hiddenApps) },
+        isHidden = { it.key in settings.hiddenApps },
     )
 
     HomeContent(
         state = state,
         settings = settings,
         actions = actions,
-        onOpenDrawer = { drawerOpen = true },
+        onOpenDrawer = { searchFocus = settings.drawerKeyboard; drawerOpen = true },
         onOpenWork = { withWorkUnlocked { tab = Tab.WORK; drawerOpen = true } },
         onLongPress = { menuOpen = true },
+        onSwipeDown = {
+            when (settings.swipeDown) {
+                SwipeDown.NOTIFICATIONS -> if (!SystemShade.expand(context)) toast("This phone doesn't let launchers open notifications")
+                SwipeDown.SEARCH -> { searchFocus = true; drawerOpen = true }
+                SwipeDown.NONE -> Unit
+            }
+        },
+        onNoWork = { toast("No work profile found. See Settings → Work profile.") },
         widgetArea = {
             BuiltInWidgets(settings, weatherMessage, onWeatherTap = { vm.refreshWeather(force = true) }, onAllowCalendar = onAllowCalendar)
             settings.appWidgetIds.forEach { id -> AppWidgetSlot(widgets, id) }
@@ -143,7 +170,8 @@ fun HomeRoute(
         DrawerContent(
             state = state, settings = settings, tab = tab, workUnlocked = workLock.isUnlocked,
             query = query, onQueryChange = { query = it }, onSelectTab = ::selectTab,
-            onSetWorkPaused = vm::setPaused, actions = actions,
+            onSetWorkPaused = { p, paused -> if (!vm.setPaused(p, paused)) toast("Android didn't allow that just now. Try again in a moment.") },
+            actions = actions, focusSearch = searchFocus,
             onClose = { drawerOpen = false; query = "" },
         )
     }
@@ -161,6 +189,8 @@ internal fun HomeContent(
     onOpenDrawer: () -> Unit,
     onOpenWork: () -> Unit,
     onLongPress: () -> Unit,
+    onSwipeDown: () -> Unit = {},
+    onNoWork: () -> Unit = {},
     widgetArea: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -168,8 +198,10 @@ internal fun HomeContent(
     val quickApps = state.resolve(settings.quickBar)
     val hasWork = state.profiles.any { it.kind == ProfileKind.WORK }
 
-    // Swipe up → All apps. Swipe left → Work apps (asks for the fingerprint).
+    // Swipe up → All apps. Swipe down → notifications / search. Swipe left → Work apps (asks for the fingerprint).
     val threshold = with(LocalDensity.current) { 80.dp.toPx() }
+    val openDrawer by rememberUpdatedState(onOpenDrawer)
+    val swipeDown by rememberUpdatedState(onSwipeDown)
     val gestures = Modifier.pointerInput(hasWork) {
         var dx = 0f
         var dy = 0f
@@ -177,43 +209,98 @@ internal fun HomeContent(
             onDragStart = { dx = 0f; dy = 0f },
             onDragEnd = {
                 when {
-                    -dy > threshold && -dy > kotlin.math.abs(dx) -> onOpenDrawer()
-                    hasWork && -dx > threshold && -dx > kotlin.math.abs(dy) -> onOpenWork()
+                    -dy > threshold && -dy > kotlin.math.abs(dx) -> openDrawer()
+                    dy > threshold && dy > kotlin.math.abs(dx) -> swipeDown()
+                    -dx > threshold && -dx > kotlin.math.abs(dy) -> if (hasWork) onOpenWork() else onNoWork()
                 }
             },
         ) { _, drag -> dx += drag.x; dy += drag.y }
+    }
+    // The same swipes when they start on the app list: whatever the list doesn't scroll itself.
+    val overscroll = remember(threshold) {
+        object : NestedScrollConnection {
+            var total = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) total += available.y
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val t = total
+                total = 0f
+                if (t < -threshold) openDrawer() else if (t > threshold) swipeDown()
+                return Velocity.Zero
+            }
+        }
     }
     // Long-press anywhere empty → the menu with settings, wallpaper, widgets, drive mode.
     val longPress = Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }
 
     Column(
-        Modifier.fillMaxSize().then(gestures).then(longPress).systemBarsPadding().padding(horizontal = 24.dp)
+        Modifier.fillMaxSize().then(gestures).then(longPress).nestedScroll(overscroll).systemBarsPadding().padding(horizontal = 24.dp)
     ) {
         Spacer(Modifier.height(20.dp))
-        if (settings.showClock) Clock(Modifier.fillMaxWidth(), onLongClick = onLongPress)
+        if (settings.showClock) Clock(Modifier.fillMaxWidth(), showDate = settings.showDate, onLongClick = onLongPress)
         Spacer(Modifier.height(8.dp))
         Column(content = widgetArea)
 
         if (settings.quickBarPosition == QuickBarPosition.TOP) QuickBar(quickApps, actions, Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(16.dp))
 
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.Bottom) {
-            if (homeApps.isEmpty()) item {
+        Box(Modifier.weight(1f)) {
+            if (homeApps.isEmpty()) {
                 Text(
                     "Swipe up for all apps.\nLong-press an app there → Add to home.",
                     color = palette.dim, fontSize = 15.sp, lineHeight = 22.sp,
                     textAlign = when (settings.alignment) { Align.START -> TextAlign.Start; Align.CENTER -> TextAlign.Center; Align.END -> TextAlign.End },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().align(Alignment.BottomStart).padding(vertical = 12.dp),
                 )
-            }
-            items(homeApps, key = { it.key }) { app ->
-                AppRow(app, actions, settings.iconPosition, settings.alignment, onHome = true)
+            } else when (settings.homeStyle) {
+                HomeStyle.LIST -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+                    items(homeApps, key = { it.key }) { app -> AppRow(app, actions, settings.iconPosition, settings.alignment, onHome = true) }
+                }
+                HomeStyle.WHEEL -> WheelList(homeApps, settings, actions)
+                HomeStyle.GRID -> LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+                    items(homeApps, key = { it.key }) { app -> AppTile(app, actions, onHome = true) }
+                }
             }
         }
 
         if (settings.quickBarPosition == QuickBarPosition.BOTTOM) QuickBar(quickApps, actions)
 
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+/**
+ * Home apps on a wheel: the app in the middle is large and bright, the ones above
+ * and below shrink and fade as they move away. Scrolls and snaps to an app.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WheelList(apps: List<AppEntry>, settings: Settings, actions: AppActions) {
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = apps.size / 2)
+    val originX = when (settings.alignment) { Align.START -> 0f; Align.CENTER -> 0.5f; Align.END -> 1f }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val pad = (maxHeight / 2 - 26.dp).coerceAtLeast(0.dp)
+        LazyColumn(
+            Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(vertical = pad),
+            flingBehavior = rememberSnapFlingBehavior(state),
+        ) {
+            itemsIndexed(apps, key = { _, a -> a.key }) { i, app ->
+                AppRow(app, actions, settings.iconPosition, settings.alignment, onHome = true,
+                    modifier = Modifier.graphicsLayer {
+                        val info = state.layoutInfo
+                        val item = info.visibleItemsInfo.firstOrNull { it.index == i } ?: return@graphicsLayer
+                        val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+                        val half = ((info.viewportEndOffset - info.viewportStartOffset) / 2f).coerceAtLeast(1f)
+                        val d = (kotlin.math.abs(item.offset + item.size / 2f - center) / half).coerceIn(0f, 1f)
+                        val sc = 1.25f - 0.55f * d
+                        scaleX = sc; scaleY = sc
+                        alpha = 1f - 0.75f * d
+                        transformOrigin = TransformOrigin(originX, 0.5f)
+                    })
+            }
+        }
     }
 }
 

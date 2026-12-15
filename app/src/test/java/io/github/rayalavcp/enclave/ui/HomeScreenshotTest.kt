@@ -116,8 +116,6 @@ class HomeScreenshotTest {
 
     private val fakeActions get() = object : SettingsActions {
         override val prefs = LauncherPrefs(paparazzi.context)
-        override fun setStillWallpaper(scene: CalmScene, lockScreenToo: Boolean) {}
-        override fun setLiveWallpaper() {}
         override fun addAppWidget() {}
         override fun removeAppWidget(id: Int) {}
         override fun openPhoneSetting(action: String) {}
@@ -129,9 +127,10 @@ class HomeScreenshotTest {
     @Composable
     private fun SettingsAt(s: Settings, page: SettingsPage, dark: Boolean, isDefault: Boolean = true) = Themed(s) {
         SettingsScreen(s, dark = dark, hostedWidgets = emptyList(), isDefaultHome = isDefault, initialPage = page,
-            iconPacks = emptyList(), liveWallpaperActive = false,
+            iconPacks = emptyList(),
             phoneSettings = listOf(PhoneSetting("All settings", ""), PhoneSetting("Wi-Fi", ""), PhoneSetting("Bluetooth", ""),
                 PhoneSetting("Display", ""), PhoneSetting("Default home app", "")),
+            workReport = listOf("Personal · on · 64 apps · FULL_SECONDARY", "Work · on · 9 apps · MANAGED"),
             actions = fakeActions)
     }
 
@@ -159,7 +158,7 @@ class HomeScreenshotTest {
     @Composable
     private fun Setup(step: SetupStep, s: Settings, isDefault: Boolean = false) = Themed(s) {
         SetupScreen(s, dark = s.mode == Mode.DARK, apps = personal, isDefaultHome = isDefault, locationAllowed = false,
-            calendarAllowed = false, liveWallpaperActive = false, actions = fakeActions, onFinish = {}, startAt = step)
+            calendarAllowed = false, actions = fakeActions, onFinish = {}, startAt = step)
     }
 
     @Test fun setup_welcome() = paparazzi.snapshot { Setup(SetupStep.WELCOME, settings("slate", Mode.DARK, "sea")) }
@@ -167,4 +166,22 @@ class HomeScreenshotTest {
     @Test fun setup_look_light() = paparazzi.snapshot { Setup(SetupStep.LOOK, settings("sage", Mode.LIGHT, "forest")) }
     @Test fun setup_apps() = paparazzi.snapshot { Setup(SetupStep.APPS, settings("slate", Mode.DARK, "sea")) }
     @Test fun setup_done() = paparazzi.snapshot { Setup(SetupStep.DONE, settings("slate", Mode.DARK, "sea")) }
+
+    private fun manyHome(s: Settings) = s.copy(homeApps = keys("Calculator", "Camera", "Chrome", "Clock", "Gallery", "Gmail", "Maps", "Messages", "Spotify", "YouTube"))
+
+    @Test fun home_wheel_dark() = paparazzi.snapshot { Home(manyHome(settings("slate", Mode.DARK, "dusk", Effect.STARS)).copy(homeStyle = HomeStyle.WHEEL)) }
+    @Test fun home_grid_light() = paparazzi.snapshot { Home(manyHome(settings("sage", Mode.LIGHT, "forest")).copy(homeStyle = HomeStyle.GRID, iconSize = IconSize.MEDIUM)) }
+
+    @Test fun drawer_grid_light() = paparazzi.snapshot {
+        val s = settings("sage", Mode.LIGHT, "forest").copy(drawerLayout = DrawerLayout.GRID,
+            recentApps = keys("Spotify", "Maps", "Chrome", "Gmail"))
+        Themed(s) {
+            DrawerContent(state, s, Tab.PERSONAL, workUnlocked = false, query = "", onQueryChange = {},
+                onSelectTab = {}, onSetWorkPaused = { _, _ -> }, actions = AppActions(), onClose = {})
+        }
+    }
+
+    @Test fun settings_wallpaper_dark() = paparazzi.snapshot { SettingsAt(settings("slate", Mode.DARK, "sea", Effect.RAIN).copy(wallpaperDim = 0.2f), SettingsPage.WALLPAPER, dark = true) }
+    @Test fun settings_home_light() = paparazzi.snapshot { SettingsAt(settings("slate", Mode.LIGHT, "sea").copy(homeStyle = HomeStyle.WHEEL), SettingsPage.HOME, dark = false) }
+    @Test fun settings_work_dark() = paparazzi.snapshot { SettingsAt(settings("slate", Mode.DARK, "sea"), SettingsPage.WORK, dark = true) }
 }

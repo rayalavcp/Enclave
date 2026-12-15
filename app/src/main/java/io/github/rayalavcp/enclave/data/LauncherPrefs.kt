@@ -23,6 +23,14 @@ object BuiltInWidget {
     )
 }
 
+enum class WallpaperSource(val label: String) { ENCLAVE("Enclave scene"), PHOTO("My photo"), PHONE("Phone's wallpaper") }
+enum class HomeStyle(val label: String) { LIST("List"), WHEEL("Wheel"), GRID("Grid") }
+enum class IconSize(val label: String, val dp: Int) { SMALL("Small", 26), MEDIUM("Medium", 32), LARGE("Large", 40) }
+enum class Spacing(val label: String, val dp: Int) { COMPACT("Compact", 5), NORMAL("Normal", 9), ROOMY("Roomy", 14) }
+enum class DrawerLayout(val label: String) { LIST("List"), GRID("Grid") }
+enum class SwipeDown(val label: String) { NOTIFICATIONS("Notifications"), SEARCH("App search"), NONE("Nothing") }
+enum class Relock(val label: String, val ms: Long) { NOW("Right away", 0), SHORT("After 30 s", 30_000), LONG("After 5 min", 300_000) }
+
 enum class TempUnit(val label: String) { AUTO("Auto"), CELSIUS("°C"), FAHRENHEIT("°F") }
 
 /** A place for the weather widget (from city search). */
@@ -71,6 +79,26 @@ data class Settings(
     val alignment: Align = Align.START,
     val quickBarPosition: QuickBarPosition = QuickBarPosition.BOTTOM,
     val showClock: Boolean = true,
+    val showDate: Boolean = true,
+    val homeStyle: HomeStyle = HomeStyle.LIST,
+    val iconSize: IconSize = IconSize.MEDIUM,
+    val spacing: Spacing = Spacing.NORMAL,
+    val hideStatusBar: Boolean = false,
+    // App drawer
+    val drawerLayout: DrawerLayout = DrawerLayout.LIST,
+    val drawerKeyboard: Boolean = false,
+    val drawerScrubber: Boolean = true,
+    val showRecents: Boolean = true,
+    /** App keys opened from Enclave, newest first. */
+    val recentApps: List<String> = emptyList(),
+    /** App keys hidden from All apps. */
+    val hiddenApps: Set<String> = emptySet(),
+    // Gestures & feel
+    val swipeDown: SwipeDown = SwipeDown.NOTIFICATIONS,
+    val haptics: Boolean = true,
+    val openAnimation: Boolean = true,
+    // Work
+    val relock: Relock = Relock.SHORT,
     /** False until the first-run setup has been finished. */
     val setupDone: Boolean = false,
     /** App keys ([AppEntry.key]) shown on the home screen, in order. */
@@ -101,6 +129,12 @@ data class Settings(
     // Live wallpaper
     val scene: String = "sea",
     val effect: Effect = Effect.NONE,
+    val wallpaperSource: WallpaperSource = WallpaperSource.ENCLAVE,
+    /** 0 (none) to 0.6: darkens the wallpaper so text stays readable. */
+    val wallpaperDim: Float = 0f,
+    val animateWallpaper: Boolean = true,
+    /** Changes whenever a new photo is chosen (so it's reloaded). */
+    val photoVersion: Long = 0,
 )
 
 /** Settings store on SharedPreferences, exposed as a StateFlow. */
@@ -130,6 +164,34 @@ class LauncherPrefs(context: Context) {
     fun setQuickBarPosition(p: QuickBarPosition) = update { putString(K_QUICK_POS, p.name) }
     fun setShowClock(on: Boolean) = update { putBoolean(K_CLOCK, on) }
     fun setSetupDone(done: Boolean) = update { putBoolean(K_SETUP_DONE, done) }
+    fun setShowDate(on: Boolean) = update { putBoolean(K_DATE, on) }
+    fun setHomeStyle(v: HomeStyle) = update { putString(K_HOME_STYLE, v.name) }
+    fun setIconSize(v: IconSize) = update { putString(K_ICON_SIZE, v.name) }
+    fun setSpacing(v: Spacing) = update { putString(K_SPACING, v.name) }
+    fun setHideStatusBar(on: Boolean) = update { putBoolean(K_HIDE_STATUS, on) }
+
+    // App drawer
+    fun setDrawerLayout(v: DrawerLayout) = update { putString(K_DRAWER_LAYOUT, v.name) }
+    fun setDrawerKeyboard(on: Boolean) = update { putBoolean(K_DRAWER_KEYBOARD, on) }
+    fun setDrawerScrubber(on: Boolean) = update { putBoolean(K_DRAWER_SCRUBBER, on) }
+    fun setShowRecents(on: Boolean) = update { putBoolean(K_SHOW_RECENTS, on) }
+    fun addRecent(key: String) = update { putList(K_RECENTS, (listOf(key) + settings.value.recentApps.filter { it != key }).take(RECENTS_MAX)) }
+    fun clearRecents() = update { remove(K_RECENTS) }
+    fun setHidden(key: String, hidden: Boolean) = update {
+        putStringSet(K_HIDDEN, settings.value.hiddenApps.let { if (hidden) it + key else it - key })
+    }
+
+    // Gestures & feel
+    fun setSwipeDown(v: SwipeDown) = update { putString(K_SWIPE_DOWN, v.name) }
+    fun setHaptics(on: Boolean) = update { putBoolean(K_HAPTICS, on) }
+    fun setOpenAnimation(on: Boolean) = update { putBoolean(K_OPEN_ANIM, on) }
+    fun setRelock(v: Relock) = update { putString(K_RELOCK, v.name) }
+
+    // Wallpaper source
+    fun setWallpaperSource(v: WallpaperSource) = update { putString(K_WP_SOURCE, v.name) }
+    fun setWallpaperDim(v: Float) = update { putFloat(K_WP_DIM, v) }
+    fun setAnimateWallpaper(on: Boolean) = update { putBoolean(K_WP_ANIMATE, on) }
+    fun photoChosen() = update { putLong(K_PHOTO_VERSION, System.currentTimeMillis()); putString(K_WP_SOURCE, WallpaperSource.PHOTO.name) }
 
     fun toggleHomeApp(key: String) {
         val cur = settings.value.homeApps
@@ -226,6 +288,26 @@ class LauncherPrefs(context: Context) {
         private const val K_QUICK_POS = "quick_bar_position"
         private const val K_CLOCK = "show_clock"
         private const val K_SETUP_DONE = "setup_done"
+        private const val K_DATE = "show_date"
+        private const val K_HOME_STYLE = "home_style"
+        private const val K_ICON_SIZE = "icon_size"
+        private const val K_SPACING = "spacing"
+        private const val K_HIDE_STATUS = "hide_status_bar"
+        private const val K_DRAWER_LAYOUT = "drawer_layout"
+        private const val K_DRAWER_KEYBOARD = "drawer_keyboard"
+        private const val K_DRAWER_SCRUBBER = "drawer_scrubber"
+        private const val K_SHOW_RECENTS = "show_recents"
+        private const val K_RECENTS = "recent_apps"
+        private const val K_HIDDEN = "hidden_apps"
+        private const val K_SWIPE_DOWN = "swipe_down"
+        private const val K_HAPTICS = "haptics"
+        private const val K_OPEN_ANIM = "open_animation"
+        private const val K_RELOCK = "relock"
+        private const val K_WP_SOURCE = "wallpaper_source"
+        private const val K_WP_DIM = "wallpaper_dim"
+        private const val K_WP_ANIMATE = "wallpaper_animate"
+        private const val K_PHOTO_VERSION = "photo_version"
+        const val RECENTS_MAX = 8
         private const val K_HOME_APPS = "home_apps"
         private const val K_QUICK_BAR = "quick_bar"
         private const val K_ICON_PACK = "icon_pack"
@@ -272,6 +354,25 @@ class LauncherPrefs(context: Context) {
                 quickBarPosition = sp.enum(K_QUICK_POS, d.quickBarPosition),
                 showClock = sp.getBoolean(K_CLOCK, d.showClock),
                 setupDone = sp.getBoolean(K_SETUP_DONE, d.setupDone),
+                showDate = sp.getBoolean(K_DATE, d.showDate),
+                homeStyle = sp.enum(K_HOME_STYLE, d.homeStyle),
+                iconSize = sp.enum(K_ICON_SIZE, d.iconSize),
+                spacing = sp.enum(K_SPACING, d.spacing),
+                hideStatusBar = sp.getBoolean(K_HIDE_STATUS, d.hideStatusBar),
+                drawerLayout = sp.enum(K_DRAWER_LAYOUT, d.drawerLayout),
+                drawerKeyboard = sp.getBoolean(K_DRAWER_KEYBOARD, d.drawerKeyboard),
+                drawerScrubber = sp.getBoolean(K_DRAWER_SCRUBBER, d.drawerScrubber),
+                showRecents = sp.getBoolean(K_SHOW_RECENTS, d.showRecents),
+                recentApps = sp.list(K_RECENTS),
+                hiddenApps = sp.getStringSet(K_HIDDEN, null)?.toSet() ?: d.hiddenApps,
+                swipeDown = sp.enum(K_SWIPE_DOWN, d.swipeDown),
+                haptics = sp.getBoolean(K_HAPTICS, d.haptics),
+                openAnimation = sp.getBoolean(K_OPEN_ANIM, d.openAnimation),
+                relock = sp.enum(K_RELOCK, d.relock),
+                wallpaperSource = sp.enum(K_WP_SOURCE, d.wallpaperSource),
+                wallpaperDim = sp.getFloat(K_WP_DIM, d.wallpaperDim),
+                animateWallpaper = sp.getBoolean(K_WP_ANIMATE, d.animateWallpaper),
+                photoVersion = sp.getLong(K_PHOTO_VERSION, d.photoVersion),
                 homeApps = sp.list(K_HOME_APPS),
                 quickBar = sp.list(K_QUICK_BAR),
                 iconPack = sp.getString(K_ICON_PACK, null) ?: d.iconPack,

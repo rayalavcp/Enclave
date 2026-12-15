@@ -97,9 +97,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun launch(app: AppEntry) = repo.launch(app)
+    fun launch(app: AppEntry) {
+        val (bounds, options) = LaunchOrigin.take(settings.value.openAnimation)
+        repo.launch(app, bounds, options)
+        prefs.addRecent(app.key)
+    }
+
+    fun describeProfiles(): List<String> = runCatching { repo.describeProfiles() }.getOrDefault(emptyList())
     fun appInfo(app: AppEntry) = repo.openAppInfo(app)
-    fun setPaused(profile: Profile, paused: Boolean) { repo.setPaused(profile.user, paused) }
+    /** False if Android refused (for example, the work profile's own lock must be confirmed first). */
+    fun setPaused(profile: Profile, paused: Boolean): Boolean = repo.setPaused(profile.user, paused).also { refresh() }
 
     override fun onCleared() {
         launcherApps.unregisterCallback(packageCallback)

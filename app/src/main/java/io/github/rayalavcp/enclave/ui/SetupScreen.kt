@@ -28,6 +28,7 @@ import io.github.rayalavcp.enclave.data.AppEntry
 import io.github.rayalavcp.enclave.data.BuiltInWidget
 import io.github.rayalavcp.enclave.data.Mode
 import io.github.rayalavcp.enclave.data.Settings
+import io.github.rayalavcp.enclave.data.WallpaperSource
 import io.github.rayalavcp.enclave.ui.theme.LocalPalette
 
 enum class SetupStep { WELCOME, DEFAULT, LOOK, APPS, WIDGETS, DONE }
@@ -44,7 +45,6 @@ fun SetupScreen(
     isDefaultHome: Boolean,
     locationAllowed: Boolean,
     calendarAllowed: Boolean,
-    liveWallpaperActive: Boolean,
     actions: SettingsActions,
     onFinish: () -> Unit,
     startAt: SetupStep = SetupStep.WELCOME,
@@ -79,12 +79,18 @@ fun SetupScreen(
                 }
                 SetupStep.LOOK -> Page("Pick a look", "Change any of this later: long-press the home screen.") {
                     Label("Mode"); Chips(Mode.entries, settings.mode, { it.label }, actions.prefs::setMode)
-                    Label("Wallpaper"); ScenePicker(settings, dark, actions.prefs)
-                    Spacer(Modifier.height(8.dp))
-                    if (!liveWallpaperActive) {
-                        OutlinedButton(onClick = actions::setLiveWallpaper) { Text("Use as wallpaper") }
-                        Hint("Optional. Android asks you to confirm.")
+                    Label("Wallpaper")
+                    ScenePicker(settings.copy(scene = if (settings.wallpaperSource == WallpaperSource.ENCLAVE) settings.scene else ""), dark, actions.prefs)
+                    Row(Modifier.padding(top = 8.dp)) {
+                        OutlinedButton(onClick = actions::pickWallpaperPhoto) {
+                            Text(if (settings.wallpaperSource == WallpaperSource.PHOTO) "Photo chosen ✓" else "Use my photo")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(onClick = { actions.prefs.setWallpaperSource(WallpaperSource.PHONE) }) {
+                            Text(if (settings.wallpaperSource == WallpaperSource.PHONE) "Phone's wallpaper ✓" else "Keep phone's")
+                        }
                     }
+                    Hint("Enclave draws the wallpaper itself, so there's nothing to set up.")
                     Label("Theme"); ThemePicker(settings.themeId, dark, actions.prefs::setTheme)
                 }
                 SetupStep.APPS -> AppsStep(settings, apps) { actions.prefs.toggleHomeApp(it.key) }

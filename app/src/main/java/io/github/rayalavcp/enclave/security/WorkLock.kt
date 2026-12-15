@@ -38,13 +38,15 @@ class WorkLock(private val activity: FragmentActivity) {
     var isUnlocked by mutableStateOf(false)
         private set
     private var backgroundedAt = 0L
+    /** How long Work stays unlocked after leaving the launcher (from settings). */
+    var relockAfterMs = RELOCK_AFTER_MS
 
     fun onLauncherStopped() {
         backgroundedAt = SystemClock.elapsedRealtime()
     }
 
     fun onLauncherStarted() {
-        if (isUnlocked && SystemClock.elapsedRealtime() - backgroundedAt > RELOCK_AFTER_MS) {
+        if (isUnlocked && SystemClock.elapsedRealtime() - backgroundedAt >= relockAfterMs) {
             isUnlocked = false
         }
     }

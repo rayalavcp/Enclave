@@ -1,7 +1,6 @@
 package io.github.rayalavcp.enclave.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -32,6 +31,8 @@ data class AppActions(
     val isQuick: (AppEntry) -> Boolean = { false },
     val isDrive: (AppEntry) -> Boolean = { false },
     val hasCustomIcon: (AppEntry) -> Boolean = { false },
+    val toggleHidden: (AppEntry) -> Unit = {},
+    val isHidden: (AppEntry) -> Boolean = { false },
 )
 
 /** One app as a text row, with an optional icon on the left or right. */
@@ -43,29 +44,31 @@ fun AppRow(
     iconPosition: IconPosition,
     alignment: Align,
     onHome: Boolean,
+    modifier: Modifier = Modifier,
     fontSize: Int = 22,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val feel = LocalFeel.current
     val arrangement = when (alignment) {
         Align.START -> Arrangement.Start
         Align.CENTER -> Arrangement.Center
         Align.END -> Arrangement.End
     }
-    Box {
+    Box(modifier) {
         Row(
             Modifier.fillMaxWidth()
-                .combinedClickable(onClick = { actions.launch(app) }, onLongClick = { menu = true })
-                .padding(vertical = 9.dp),
+                .appPress(onClick = { actions.launch(app) }, onLongClick = { menu = true })
+                .padding(vertical = feel.rowPadding),
             horizontalArrangement = arrangement,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (iconPosition == IconPosition.LEFT) { AppIcon(app, 32.dp); Spacer(Modifier.width(14.dp)) }
+            if (iconPosition == IconPosition.LEFT) { AppIcon(app, feel.iconSize); Spacer(Modifier.width(14.dp)) }
             Text(
                 app.label, fontSize = fontSize.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = when (alignment) { Align.START -> TextAlign.Start; Align.CENTER -> TextAlign.Center; Align.END -> TextAlign.End },
                 modifier = Modifier.weight(1f, fill = false),
             )
-            if (iconPosition == IconPosition.RIGHT) { Spacer(Modifier.width(14.dp)); AppIcon(app, 32.dp) }
+            if (iconPosition == IconPosition.RIGHT) { Spacer(Modifier.width(14.dp)); AppIcon(app, feel.iconSize) }
         }
         AppMenu(app, actions, onHome, expanded = menu, onDismiss = { menu = false })
     }
@@ -85,6 +88,7 @@ fun AppMenu(app: AppEntry, actions: AppActions, onHome: Boolean, expanded: Boole
         HorizontalDivider()
         MenuItem("Change icon…", onDismiss) { actions.pickIcon(app) }
         if (actions.hasCustomIcon(app)) MenuItem("Reset icon", onDismiss) { actions.resetIcon(app) }
+        if (!onHome) MenuItem(if (actions.isHidden(app)) "Show in All apps" else "Hide from All apps", onDismiss) { actions.toggleHidden(app) }
         MenuItem("App info", onDismiss) { actions.info(app) }
     }
 }
@@ -92,4 +96,23 @@ fun AppMenu(app: AppEntry, actions: AppActions, onHome: Boolean, expanded: Boole
 @Composable
 private fun MenuItem(label: String, onDismiss: () -> Unit, action: () -> Unit) {
     DropdownMenuItem(text = { Text(label) }, onClick = { onDismiss(); action() })
+}
+
+/** One app as an icon with a small label under it (grid layouts). */
+@Composable
+fun AppTile(app: AppEntry, actions: AppActions, onHome: Boolean, modifier: Modifier = Modifier, showLabel: Boolean = true) {
+    var menu by remember { mutableStateOf(false) }
+    val feel = LocalFeel.current
+    Box(modifier) {
+        Column(
+            Modifier.fillMaxWidth().appPress(onClick = { actions.launch(app) }, onLongClick = { menu = true })
+                .padding(vertical = feel.rowPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AppIcon(app, feel.iconSize * 1.5f)
+            if (showLabel) Text(app.label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
+        }
+        AppMenu(app, actions, onHome, expanded = menu, onDismiss = { menu = false })
+    }
 }

@@ -48,16 +48,16 @@ class AppRepository(private val context: Context) {
             }
         }
 
-    fun launch(app: AppEntry) {
+    fun launch(app: AppEntry, sourceBounds: android.graphics.Rect? = null, options: android.os.Bundle? = null) {
         try {
-            launcherApps.startMainActivity(app.component, app.user, null, null)
+            launcherApps.startMainActivity(app.component, app.user, sourceBounds, options)
         } catch (e: RuntimeException) {
             // Apps missing from the launcher list (e.g. a hidden Secure Folder) can still
             // be opened by package, in the personal profile only.
             if (app.user != me) throw e
             context.packageManager.getLaunchIntentForPackage(app.component.packageName)
                 ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ?.let(context::startActivity)
+                ?.let { context.startActivity(it, options) }
         }
     }
 
@@ -73,11 +73,31 @@ class AppRepository(private val context: Context) {
     fun setPaused(user: UserHandle, paused: Boolean): Boolean =
         runCatching { userManager.requestQuietModeEnabled(paused, user) }.getOrDefault(false)
 
+    /** What Enclave can see, for the Work profile settings page. */
+    fun describeProfiles(): List<String> = launcherApps.profiles.map { user ->
+        val kind = kindOf(user)
+        val type = if (Build.VERSION.SDK_INT >= 35) runCatching { launcherApps.getLauncherUserInfo(user)?.userType }.getOrNull() else null
+        val apps = runCatching { launcherApps.getActivityList(null, user).size }.getOrDefault(0)
+        val paused = userManager.isQuietModeEnabled(user)
+        buildString {
+            append(kind.name.lowercase().replaceFirstChar { it.uppercase() })
+            append(" · ").append(if (paused) "paused" else "on")
+            append(" · ").append(apps).append(" apps")
+            if (type != null) append(" · ").append(type.substringAfterLast('.'))
+        }
+    }
+
     private fun kindOf(user: UserHandle): ProfileKind {
         if (user == me) return ProfileKind.PERSONAL
         if (Build.VERSION.SDK_INT >= 35) {
-            val type = launcherApps.getLauncherUserInfo(user)?.userType
-            return if (type == UserManager.USER_TYPE_PROFILE_MANAGED) ProfileKind.WORK else ProfileKind.OTHER
+            val type = runCatching { launcherApps.getLauncherUserInfo(user)?.userType }.getOrNull()
+            return when (type) {
+                UserManager.USER_TYPE_PROFILE_MANAGED -> ProfileKind.WORK
+                // Private space and clone profiles aren't work profiles.
+                UserManager.USER_TYPE_PROFILE_PRIVATE, UserManager.USER_TYPE_PROFILE_CLONE -> ProfileKind.OTHER
+                // Unknown or not reported: treat like before Android 15.
+                else -> ProfileKind.WORK
+            }
         }
         // Before Android 15 the only extra profile a launcher normally sees is the work profile.
         return ProfileKind.WORK

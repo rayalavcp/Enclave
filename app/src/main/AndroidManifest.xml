@@ -3,6 +3,8 @@
 
     <!-- Calm wallpapers: lets the app set the system wallpaper. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Swipe down on home opens notifications. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Weather only (Open-Meteo). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Optional: weather for where you are, instead of a chosen city. -->

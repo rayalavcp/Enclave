@@ -21,6 +21,8 @@ import androidx.compose.material.icons.outlined.Create
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
@@ -33,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
+import kotlin.math.roundToInt
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,7 +44,6 @@ import io.github.rayalavcp.enclave.data.*
 import io.github.rayalavcp.enclave.icons.IconPackInfo
 import io.github.rayalavcp.enclave.ui.theme.LocalPalette
 import io.github.rayalavcp.enclave.ui.theme.Themes
-import io.github.rayalavcp.enclave.wallpaper.CalmScene
 import io.github.rayalavcp.enclave.wallpaper.CalmWallpapers
 import io.github.rayalavcp.enclave.wallpaper.WeatherEffects
 import io.github.rayalavcp.enclave.widgets.zoneCity
@@ -55,8 +57,10 @@ data class PhoneSetting(val label: String, val action: String)
 /** Everything the settings screen can change. Implemented by MainActivity. */
 interface SettingsActions {
     val prefs: LauncherPrefs
-    fun setStillWallpaper(scene: CalmScene, lockScreenToo: Boolean)
-    fun setLiveWallpaper()
+    /** Sets the current wallpaper as the phone's own wallpaper too (home and lock screen). */
+    fun setPhoneWallpaper() {}
+    fun pickWallpaperPhoto() {}
+    fun setWorkPaused(paused: Boolean) {}
     fun addAppWidget()
     fun removeAppWidget(id: Int)
     fun openPhoneSetting(action: String)
@@ -76,8 +80,9 @@ interface SettingsActions {
 
 /** The pages of Settings. MAIN is the category list; the rest are its sub-pages. */
 enum class SettingsPage(val title: String) {
-    MAIN("Settings"), APPEARANCE("Appearance"), WALLPAPER("Wallpaper"), HOME("Home screen"), ICONS("Icons"),
-    WIDGETS("Widgets"), DRIVE("Drive mode"), PHONE("Phone settings"), TIPS("Gestures & tips"),
+    MAIN("Settings"), APPEARANCE("Appearance"), WALLPAPER("Wallpaper"), HOME("Home screen"), DRAWER("App drawer"),
+    ICONS("Icons"), WIDGETS("Widgets"), GESTURES("Gestures & feel"), WORK("Work profile"), DRIVE("Drive mode"),
+    PHONE("Phone settings"), TIPS("Tips"),
 }
 
 /**
@@ -95,8 +100,9 @@ fun SettingsScreen(
     calendarAllowed: Boolean = false,
     isDefaultHome: Boolean = true,
     initialPage: SettingsPage = SettingsPage.MAIN,
+    workReport: List<String> = emptyList(),
     iconPacks: List<IconPackInfo>,
-    liveWallpaperActive: Boolean,
+    appLabels: Map<String, String> = emptyMap(),
     phoneSettings: List<PhoneSetting>,
     actions: SettingsActions,
 ) {
@@ -123,10 +129,13 @@ fun SettingsScreen(
             }
         }
         when (page) {
-            SettingsPage.MAIN -> item { MainPage(settings, iconPacks, isDefaultHome, actions) { page = it } }
+            SettingsPage.MAIN -> item { MainPage(settings, iconPacks, isDefaultHome, workReport, actions) { page = it } }
             SettingsPage.APPEARANCE -> item { AppearancePage(settings, dark, actions.prefs) }
-            SettingsPage.WALLPAPER -> item { WallpaperPage(settings, dark, liveWallpaperActive, actions) }
+            SettingsPage.WALLPAPER -> item { WallpaperPage(settings, dark, actions) }
             SettingsPage.HOME -> item { HomePage(settings, actions.prefs) }
+            SettingsPage.DRAWER -> item { DrawerPage(settings, appLabels, actions.prefs) }
+            SettingsPage.GESTURES -> item { GesturesPage(settings, actions.prefs) }
+            SettingsPage.WORK -> item { WorkPage(settings, workReport, actions) }
             SettingsPage.ICONS -> item { IconsPage(settings, iconPacks, actions) }
             SettingsPage.WIDGETS -> item { WidgetsPage(settings, hostedWidgets, locationAllowed, calendarAllowed, actions) }
             SettingsPage.DRIVE -> item { DrivePage(settings, actions) }
@@ -140,7 +149,7 @@ fun SettingsScreen(
 // ── Main list ─────────────────────────────────────────────────
 
 @Composable
-private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaultHome: Boolean, actions: SettingsActions, open: (SettingsPage) -> Unit) {
+private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaultHome: Boolean, workReport: List<String>, actions: SettingsActions, open: (SettingsPage) -> Unit) {
     val palette = LocalPalette.current
     if (!isDefaultHome) {
         Group {
@@ -159,13 +168,22 @@ private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaul
             "${CalmWallpapers.byId(settings.scene).name} · ${settings.effect.label}") { open(SettingsPage.WALLPAPER) }
         RowDivider()
         NavRow(Icons.Outlined.Home, Color(0xFF5BB08A), "Home screen",
-            "${settings.homeApps.size} apps · quick bar ${settings.quickBarPosition.label.lowercase()}") { open(SettingsPage.HOME) }
+            "${settings.homeApps.size} apps · ${settings.homeStyle.label.lowercase()} · quick bar ${settings.quickBarPosition.label.lowercase()}") { open(SettingsPage.HOME) }
+        RowDivider()
+        NavRow(Icons.AutoMirrored.Outlined.List, Color(0xFF3E9C9C), "App drawer",
+            "${settings.drawerLayout.label} · ${settings.hiddenApps.size} hidden") { open(SettingsPage.DRAWER) }
         RowDivider()
         NavRow(EnclaveIcons.Apps, Color(0xFFE0A04A), "Icons", iconLabel) { open(SettingsPage.ICONS) }
     }
     Group {
         val n = settings.builtInWidgets.size + settings.appWidgetIds.size
         NavRow(Icons.Outlined.DateRange, Color(0xFFD97A8C), "Widgets", if (n == 0) "None" else "$n on") { open(SettingsPage.WIDGETS) }
+        RowDivider()
+        NavRow(EnclaveIcons.Tune, Color(0xFF9C7CD6), "Gestures & feel",
+            "Swipe down: ${settings.swipeDown.label.lowercase()} · haptics ${if (settings.haptics) "on" else "off"}") { open(SettingsPage.GESTURES) }
+        RowDivider()
+        NavRow(Icons.Outlined.Lock, Color(0xFF5A7FB5), "Work profile",
+            workReport.firstOrNull { it.startsWith("Work") }?.substringAfter(" · ")?.substringBefore(" · ")?.let { "Found · $it" } ?: "Not found") { open(SettingsPage.WORK) }
         RowDivider()
         NavRow(EnclaveIcons.Car, Color(0xFF8A8F98), "Drive mode", "Big buttons for the car") { open(SettingsPage.DRIVE) }
     }
@@ -176,7 +194,7 @@ private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaul
             if (isDefaultHome) "Enclave" else "Not Enclave — tap to change") { actions.requestDefaultHome() }
     }
     Group {
-        NavRow(Icons.Outlined.Info, Color(0xFF7C8CF0), "Gestures & tips", "Swipes and long-presses") { open(SettingsPage.TIPS) }
+        NavRow(Icons.Outlined.Info, Color(0xFF7C8CF0), "Tips", "Swipes, long-presses and what Android allows") { open(SettingsPage.TIPS) }
         RowDivider()
         NavRow(Icons.Outlined.Refresh, Color(0xFF4FA3C7), "Run setup again", null) { actions.runSetup() }
     }
@@ -284,7 +302,7 @@ internal fun ScenePicker(settings: Settings, dark: Boolean, prefs: LauncherPrefs
                 Image(thumb, contentDescription = scene.name, contentScale = ContentScale.Crop,
                     modifier = Modifier.size(width = 84.dp, height = 176.dp).clip(RoundedCornerShape(14.dp))
                         .border(BorderStroke(if (selected) 3.dp else 1.dp, if (selected) palette.accent else palette.faint), RoundedCornerShape(14.dp))
-                        .clickable { prefs.setScene(scene.id); prefs.setTheme(scene.themeId) })
+                        .clickable { prefs.setScene(scene.id); prefs.setTheme(scene.themeId); prefs.setWallpaperSource(WallpaperSource.ENCLAVE) })
                 Text(scene.name, fontSize = 13.sp, color = if (selected) palette.text else palette.dim, modifier = Modifier.padding(top = 6.dp))
             }
         }
@@ -292,55 +310,152 @@ internal fun ScenePicker(settings: Settings, dark: Boolean, prefs: LauncherPrefs
 }
 
 @Composable
-private fun WallpaperPage(settings: Settings, dark: Boolean, liveWallpaperActive: Boolean, actions: SettingsActions) {
+private fun WallpaperPage(settings: Settings, dark: Boolean, actions: SettingsActions) {
     val prefs = actions.prefs
-    var confirmStill by remember { mutableStateOf<CalmScene?>(null) }
     Group {
-        Label("Scene")
-        ScenePicker(settings, dark, prefs)
-        Hint("Follows light / dark mode. Picking a scene also picks a matching theme.")
-    }
-    Group { Label("Weather effect"); Chips(Effect.entries, settings.effect, { it.label }, prefs::setEffect); Spacer(Modifier.height(8.dp)) }
-    Group {
-        Spacer(Modifier.height(8.dp))
-        if (liveWallpaperActive) {
-            Hint("Enclave's live wallpaper is on: changes show right away.")
-        } else {
-            Button(onClick = actions::setLiveWallpaper) { Text("Use as live wallpaper") }
-            Hint("Animated, and switches light / dark with your phone. Android asks you to confirm.")
+        Label("Wallpaper")
+        Chips(WallpaperSource.entries, settings.wallpaperSource, { it.label }) {
+            if (it == WallpaperSource.PHOTO && settings.photoVersion == 0L) actions.pickWallpaperPhoto() else prefs.setWallpaperSource(it)
         }
-        OutlinedButton(onClick = { confirmStill = CalmWallpapers.byId(settings.scene) }, modifier = Modifier.padding(vertical = 4.dp)) {
-            Text("Set as still wallpaper")
+        Hint(when (settings.wallpaperSource) {
+            WallpaperSource.ENCLAVE -> "Drawn by Enclave, with moving weather. Nothing to set up."
+            WallpaperSource.PHOTO -> "Your picture, shown by Enclave."
+            WallpaperSource.PHONE -> "Whatever wallpaper the phone has. Change it in the phone's settings."
+        })
+        if (settings.wallpaperSource == WallpaperSource.PHOTO) {
+            OutlinedButton(onClick = actions::pickWallpaperPhoto, modifier = Modifier.padding(bottom = 6.dp)) { Text("Choose another picture") }
         }
     }
-    confirmStill?.let { scene ->
-        AlertDialog(
-            onDismissRequest = { confirmStill = null },
-            title = { Text("Set “${scene.name}”") },
-            text = { Text("A still picture in the current ${if (dark) "dark" else "light"} look. Home screen only, or the lock screen too?") },
-            confirmButton = { TextButton(onClick = { confirmStill = null; actions.setStillWallpaper(scene, true) }) { Text("Home and lock") } },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { confirmStill = null }) { Text("Cancel") }
-                    TextButton(onClick = { confirmStill = null; actions.setStillWallpaper(scene, false) }) { Text("Home only") }
-                }
-            },
-        )
+    if (settings.wallpaperSource == WallpaperSource.ENCLAVE) {
+        Group {
+            Label("Scene")
+            ScenePicker(settings, dark, prefs)
+            Hint("Follows light / dark mode. Picking a scene also picks a matching theme.")
+        }
+        Group {
+            Label("Weather effect"); Chips(Effect.entries, settings.effect, { it.label }, prefs::setEffect)
+            SwitchRow("Animate", settings.animateWallpaper, prefs::setAnimateWallpaper)
+            Hint("Moves only while the home screen is showing.")
+        }
+    }
+    Group {
+        Label("Dim: ${(settings.wallpaperDim * 100).roundToInt()}%")
+        Slider(value = settings.wallpaperDim, onValueChange = prefs::setWallpaperDim, valueRange = 0f..0.6f)
+        Hint("Darkens the wallpaper so text is easier to read.")
+    }
+    if (settings.wallpaperSource != WallpaperSource.PHONE) Group {
+        Spacer(Modifier.height(6.dp))
+        Button(onClick = actions::setPhoneWallpaper) { Text("Also use on lock screen") }
+        Hint("Sets the same picture as the phone's wallpaper (home and lock screen), so it matches when you switch apps too. Still, without the moving effect.")
     }
 }
 
 @Composable
 private fun HomePage(settings: Settings, prefs: LauncherPrefs) {
-    Group { SwitchRow("Show clock", settings.showClock, prefs::setShowClock) }
     Group {
+        Label("App list style")
+        Chips(HomeStyle.entries, settings.homeStyle, { it.label }, prefs::setHomeStyle)
+        Hint(when (settings.homeStyle) {
+            HomeStyle.LIST -> "A simple list above the quick bar."
+            HomeStyle.WHEEL -> "Scroll the list: the app in the middle zooms in, the rest shrink and fade."
+            HomeStyle.GRID -> "Icons in rows of four."
+        })
+    }
+    Group {
+        Label("Icon size"); Chips(IconSize.entries, settings.iconSize, { it.label }, prefs::setIconSize)
+        Label("Spacing"); Chips(Spacing.entries, settings.spacing, { it.label }, prefs::setSpacing)
         Label("App icons"); Chips(IconPosition.entries, settings.iconPosition, { it.label }, prefs::setIconPosition)
         Label("Align apps"); Chips(Align.entries, settings.alignment, { it.label }, prefs::setAlignment)
+        Spacer(Modifier.height(8.dp))
+    }
+    Group {
         Label("Quick bar"); Chips(QuickBarPosition.entries, settings.quickBarPosition, { it.label }, prefs::setQuickBarPosition)
         Spacer(Modifier.height(8.dp))
     }
     Group {
+        SwitchRow("Show clock", settings.showClock, prefs::setShowClock)
+        SwitchRow("Show date", settings.showDate, prefs::setShowDate)
+        SwitchRow("Hide status bar", settings.hideStatusBar, prefs::setHideStatusBar)
+        Hint("With the status bar hidden, swipe down from the top edge to see it.")
+    }
+    Group {
         Hint("Choose home apps in All apps: long-press an app → Add to home.")
         Hint("Long-press a home app to reorder it or add it to the quick bar.")
+    }
+}
+
+@Composable
+private fun DrawerPage(settings: Settings, appLabels: Map<String, String>, prefs: LauncherPrefs) {
+    Group {
+        Label("Layout"); Chips(DrawerLayout.entries, settings.drawerLayout, { it.label }, prefs::setDrawerLayout)
+        Spacer(Modifier.height(8.dp))
+    }
+    Group {
+        SwitchRow("A–Z scrubber", settings.drawerScrubber, prefs::setDrawerScrubber)
+        Hint("Slide along the letters on the right edge to jump through your apps.")
+        SwitchRow("Recent apps", settings.showRecents, prefs::setShowRecents)
+        Hint("The last apps you opened from Enclave, at the top of All apps.")
+        if (settings.recentApps.isNotEmpty()) TextButton(onClick = prefs::clearRecents) { Text("Clear recent apps") }
+        SwitchRow("Open keyboard", settings.drawerKeyboard, prefs::setDrawerKeyboard)
+        Hint("Start typing to search as soon as All apps opens.")
+    }
+    Group {
+        Label("Hidden apps")
+        if (settings.hiddenApps.isEmpty()) Hint("None. Long-press an app in All apps → Hide from All apps.")
+        else {
+            Hint("${settings.hiddenApps.size} hidden. They still show up when you search.")
+            settings.hiddenApps.sortedBy { appLabels[it]?.lowercase() ?: it }.forEach { key ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(appLabels[key] ?: key.substringBefore('/'), fontSize = 16.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { prefs.setHidden(key, false) }) { Text("Show") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GesturesPage(settings: Settings, prefs: LauncherPrefs) {
+    Group {
+        Label("Swipe down on home"); Chips(SwipeDown.entries, settings.swipeDown, { it.label }, prefs::setSwipeDown)
+        Hint("Opening notifications uses a part of Android that phones may block. If nothing happens, choose App search.")
+    }
+    Group {
+        SwitchRow("Vibrate on long-press", settings.haptics, prefs::setHaptics)
+        SwitchRow("Zoom apps open from their icon", settings.openAnimation, prefs::setOpenAnimation)
+        Hint("Some phones use their own animation instead.")
+    }
+    Group {
+        Label("Always")
+        Hint("Swipe up: All apps · Swipe left: Work apps · Long-press empty space: menu · Tap the clock: alarms")
+    }
+}
+
+@Composable
+private fun WorkPage(settings: Settings, workReport: List<String>, actions: SettingsActions) {
+    val work = workReport.firstOrNull { it.startsWith("Work") }
+    Group {
+        Label(if (work != null) "Work profile found" else "No work profile found")
+        if (work != null) {
+            Hint(work)
+            Row(Modifier.padding(vertical = 4.dp)) {
+                OutlinedButton(onClick = { actions.setWorkPaused(false) }) { Text("Turn on") }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = { actions.setWorkPaused(true) }) { Text("Pause") }
+            }
+        } else {
+            Hint("Enclave shows work apps when the phone has an Android work profile (set up by your company or an app like Intune or Google Workspace).")
+            Hint("Samsung Secure Folder is not a work profile: it shows as an app in your list.")
+        }
+    }
+    Group {
+        Label("Lock Work again"); Chips(Relock.entries, settings.relock, { it.label }, actions.prefs::setRelock)
+        Hint("After you leave Enclave. Opening Work then asks for your fingerprint again.")
+    }
+    Group {
+        Label("What Enclave can see")
+        if (workReport.isEmpty()) Hint("No profiles reported.")
+        workReport.forEach { Hint(it) }
     }
 }
 
@@ -458,6 +573,7 @@ internal object Tips {
         "Long-press empty space" to "Wallpaper, widgets, settings and drive mode.",
         "Long-press an app" to "Add it to home or the quick bar, change its icon, or open app info.",
         "Tap the clock" to "Your alarms.",
+        "Recent apps screen" to "That screen and its gesture come from your phone, not Enclave. Android doesn't let other home apps replace it. Enclave keeps its own Recent row in All apps.",
     )
 }
 

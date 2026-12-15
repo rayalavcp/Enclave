@@ -32,7 +32,7 @@ private fun QuickIcon(app: AppEntry, actions: AppActions) {
     var menu by remember { mutableStateOf(false) }
     Box {
         AppIcon(app, 50.dp, Modifier.clip(CircleShape)
-            .combinedClickable(onClick = { actions.launch(app) }, onLongClick = { menu = true }))
+            .appPress(onClick = { actions.launch(app) }, onLongClick = { menu = true }))
         AppMenu(app, actions, onHome = false, expanded = menu, onDismiss = { menu = false })
     }
 }

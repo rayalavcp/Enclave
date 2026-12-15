@@ -25,7 +25,7 @@ import java.util.Date
 /** Time and date. Tap the time to open the alarm clock app. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun Clock(modifier: Modifier = Modifier, onLongClick: () -> Unit = {}) {
+fun Clock(modifier: Modifier = Modifier, showDate: Boolean = true, onLongClick: () -> Unit = {}) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -50,7 +50,7 @@ fun Clock(modifier: Modifier = Modifier, onLongClick: () -> Unit = {}) {
                 onLongClick = onLongClick,
             ),
         )
-        Text(day, color = LocalPalette.current.dim, fontSize = 16.sp)
+        if (showDate) Text(day, color = LocalPalette.current.dim, fontSize = 16.sp)
     }
 }
 
