@@ -35,11 +35,15 @@ import io.github.rayalavcp.enclave.update.Release
 import io.github.rayalavcp.enclave.update.UpdateState
 import io.github.rayalavcp.enclave.update.Updater
 import kotlinx.coroutines.launch
+import io.github.rayalavcp.enclave.data.ScreenTime
+import io.github.rayalavcp.enclave.data.ProfileKind
 import kotlinx.coroutines.withContext
 
 data class LauncherState(
     val apps: List<AppEntry> = emptyList(),
     val profiles: List<Profile> = emptyList(),
+    /** Recently used apps, newest first. */
+    val recentKeys: List<String> = emptyList(),
 ) {
     private val byKey by lazy { apps.associateBy { it.key } }
     /** Apps renamed by the user, re-sorted by their new names. */
@@ -49,6 +53,16 @@ data class LauncherState(
 
     /** Resolves saved app keys to installed apps, dropping ones that are gone or paused. */
     fun resolve(keys: List<String>): List<AppEntry> = keys.mapNotNull { byKey[it] }
+
+    /**
+     * Recent apps: [used] packages (personal profile, from Android's usage history) in the
+     * order they were last used, then apps opened from Enclave ([opened], which also covers work apps).
+     */
+    fun withRecents(opened: List<String>, used: List<String>): LauncherState {
+        val personal = apps.filter { it.profileKind != ProfileKind.WORK }.groupBy { it.component.packageName }
+        val fromUsage = used.mapNotNull { personal[it]?.firstOrNull()?.key }
+        return copy(recentKeys = (fromUsage + opened).distinct())
+    }
 }
 
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
@@ -71,8 +85,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(LauncherState())
     /** Installed apps, with any names the user gave them. */
-    val state: StateFlow<LauncherState> = combine(_state, prefs.settings.map { it.customLabels }.distinctUntilChanged()) { st, labels ->
-        st.withLabels(labels)
+    private val usedPackages = MutableStateFlow<List<String>>(emptyList())
+    val state: StateFlow<LauncherState> = combine(
+        _state,
+        prefs.settings.map { it.customLabels }.distinctUntilChanged(),
+        prefs.settings.map { it.recentApps }.distinctUntilChanged(),
+        usedPackages,
+    ) { st, labels, opened, used ->
+        st.withLabels(labels).withRecents(opened, used)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LauncherState())
 
     private val launcherApps = app.getSystemService(LauncherApps::class.java)
@@ -114,11 +134,36 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    init {
+        // After "Clear recent apps" or turning the row on, read the history again.
+        viewModelScope.launch {
+            prefs.settings.map { it.recentsClearedAt to it.showRecents }.distinctUntilChanged().collect { refreshRecents() }
+        }
+    }
+
+    /** Re-reads which apps were used lately, wherever they were opened from. */
+    fun refreshRecents() {
+        val s = settings.value
+        if (!s.showRecents) return
+        viewModelScope.launch {
+            val since = maxOf(System.currentTimeMillis() - RECENTS_WINDOW_MS, s.recentsClearedAt)
+            usedPackages.value = withContext(Dispatchers.IO) {
+                runCatching { ScreenTime.recentPackages(getApplication(), since) }.getOrDefault(emptyList())
+            }
+        }
+    }
+
     /** Opens [app]. False if Android couldn't (uninstalled a moment ago, work apps paused...). */
     fun launch(app: AppEntry): Boolean {
         val (bounds, options) = LaunchOrigin.take(settings.value.openAnimation)
         return runCatching { repo.launch(app, bounds, options) }
-            .onSuccess { prefs.addRecent(app.key) }
+            .onSuccess {
+                prefs.addRecent(app.key)
+                // Move it to the front now; usage history catches up when Enclave is next shown.
+                usedPackages.value = usedPackages.value.filter { p -> p != app.component.packageName }.let { rest ->
+                    if (app.profileKind == ProfileKind.WORK) rest else listOf(app.component.packageName) + rest
+                }
+            }
             .isSuccess
     }
 
@@ -155,3 +200,5 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         getApplication<Application>().unregisterReceiver(profileReceiver)
     }
 }
+
+private const val RECENTS_WINDOW_MS = 3L * 24 * 60 * 60 * 1000

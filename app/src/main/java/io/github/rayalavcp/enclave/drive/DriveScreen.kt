@@ -82,8 +82,7 @@ fun DriveScreen(apps: List<AppEntry>, customised: Boolean, onLaunch: (AppEntry) 
         Spacer(Modifier.height(24.dp))
 
         if (apps.isEmpty()) {
-            Text("No apps yet. In All apps, long-press an app and choose Add to drive mode.",
-                color = DriveDim, fontSize = 20.sp, lineHeight = 28.sp)
+            Text("No apps", color = DriveDim, fontSize = 20.sp)
         }
         // Two big tiles per row.
         apps.chunked(2).forEach { row ->
@@ -93,10 +92,6 @@ fun DriveScreen(apps: List<AppEntry>, customised: Boolean, onLaunch: (AppEntry) 
             }
         }
         Spacer(Modifier.weight(1f))
-        if (!customised && apps.isNotEmpty()) {
-            Text("Chosen automatically. Long-press an app in All apps → Add to drive mode to pick your own.",
-                color = DriveDim, fontSize = 14.sp)
-        }
     }
 }
 

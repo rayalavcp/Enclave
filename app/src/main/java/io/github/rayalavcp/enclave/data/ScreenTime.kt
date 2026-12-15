@@ -67,4 +67,29 @@ object ScreenTime {
         val min = ms / 60_000
         return if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"
     }
+
+    /**
+     * Packages the user brought to the foreground since [since], most recent first, from
+     * Android's usage events. Empty without usage access. Covers apps opened from anywhere
+     * (notifications, the recents screen, other apps), not only from Enclave.
+     */
+    fun recentPackages(context: Context, since: Long, now: Long = System.currentTimeMillis()): List<String> {
+        if (!hasAccess(context)) return emptyList()
+        val usm = context.getSystemService(UsageStatsManager::class.java) ?: return emptyList()
+        val events = usm.queryEvents(since, now) ?: return emptyList()
+        val list = mutableListOf<Pair<String, Long>>()
+        val e = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) list += e.packageName to e.timeStamp
+        }
+        return byLastUse(list, exclude = context.packageName)
+    }
+
+    /** Distinct packages ordered by their latest event, newest first. */
+    fun byLastUse(events: List<Pair<String, Long>>, exclude: String? = null): List<String> {
+        val last = HashMap<String, Long>()
+        for ((pkg, t) in events) if (pkg != exclude && t >= (last[pkg] ?: Long.MIN_VALUE)) last[pkg] = t
+        return last.entries.sortedByDescending { it.value }.map { it.key }
+    }
 }

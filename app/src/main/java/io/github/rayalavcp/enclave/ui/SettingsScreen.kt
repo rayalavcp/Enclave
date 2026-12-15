@@ -66,6 +66,7 @@ interface SettingsActions {
     fun pickWallpaperPhoto() {}
     fun setWorkPaused(paused: Boolean) {}
     fun openAccessibilitySettings() {}
+    fun openUsageAccess() {}
     fun checkForUpdates() {}
     fun installUpdate(release: Release) {}
     /** Opens Android's "Install unknown apps" switch for Enclave. */
@@ -92,7 +93,7 @@ interface SettingsActions {
 enum class SettingsPage(val title: String) {
     MAIN("Settings"), APPEARANCE("Appearance"), WALLPAPER("Wallpaper"), HOME("Home screen"), DRAWER("App drawer"),
     ICONS("Icons"), WIDGETS("Widgets"), GESTURES("Gestures & feel"), WORK("Work profile"), DRIVE("Drive mode"),
-    PHONE("Phone settings"), TIPS("Tips"), UPDATES("About & updates"),
+    PHONE("Phone settings"), UPDATES("About"),
 }
 
 /**
@@ -114,6 +115,7 @@ fun SettingsScreen(
     iconPacks: List<IconPackInfo>,
     appLabels: Map<String, String> = emptyMap(),
     lockServiceOn: Boolean = false,
+    usageAccess: Boolean = false,
     updateState: UpdateState = UpdateState.Idle,
     phoneSettings: List<PhoneSetting>,
     actions: SettingsActions,
@@ -145,14 +147,13 @@ fun SettingsScreen(
             SettingsPage.APPEARANCE -> item { AppearancePage(settings, dark, actions.prefs) }
             SettingsPage.WALLPAPER -> item { WallpaperPage(settings, dark, actions) }
             SettingsPage.HOME -> item { HomePage(settings, actions.prefs) }
-            SettingsPage.DRAWER -> item { DrawerPage(settings, appLabels, actions.prefs) }
+            SettingsPage.DRAWER -> item { DrawerPage(settings, appLabels, usageAccess, actions.prefs, actions::openUsageAccess) }
             SettingsPage.GESTURES -> item { GesturesPage(settings, appLabels, lockServiceOn, actions) }
             SettingsPage.WORK -> item { WorkPage(settings, workReport, actions) }
             SettingsPage.ICONS -> item { IconsPage(settings, iconPacks, actions) }
             SettingsPage.WIDGETS -> item { WidgetsPage(settings, hostedWidgets, locationAllowed, calendarAllowed, actions) }
             SettingsPage.DRIVE -> item { DrivePage(settings, actions) }
             SettingsPage.PHONE -> item { PhonePage(phoneSettings, actions) }
-            SettingsPage.TIPS -> item { TipsPage() }
             SettingsPage.UPDATES -> item { UpdatesPage(settings, updateState, actions) }
         }
         item { Spacer(Modifier.height(40.dp)) }
@@ -166,8 +167,7 @@ private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaul
     val palette = LocalPalette.current
     if (!isDefaultHome) {
         Group {
-            Text("Enclave isn't your home app yet", fontSize = 17.sp, modifier = Modifier.padding(top = 6.dp))
-            Hint("Make it the default so the Home button brings you here.")
+            Text("Not your default home app", fontSize = 17.sp, modifier = Modifier.padding(top = 6.dp))
             Button(onClick = actions::requestDefaultHome, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) { Text("Set as default") }
         }
     }
@@ -175,8 +175,7 @@ private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaul
     if (newer != null) {
         Group {
             Text("Update available: ${newer.versionName}", fontSize = 17.sp, modifier = Modifier.padding(top = 6.dp))
-            Hint("You have ${Updater.CURRENT_VERSION}.")
-            Button(onClick = { open(SettingsPage.UPDATES) }, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) { Text("See update") }
+            Button(onClick = { open(SettingsPage.UPDATES) }, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) { Text("View") }
         }
     }
     val iconLabel = IconPackId.builtIn.firstOrNull { it.first == settings.iconPack }?.second
@@ -206,24 +205,20 @@ private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaul
         NavRow(Icons.Outlined.Lock, Color(0xFF5A7FB5), "Work profile",
             workReport.firstOrNull { it.startsWith("Work") }?.substringAfter(" · ")?.substringBefore(" · ")?.let { "Found · $it" } ?: "Not found") { open(SettingsPage.WORK) }
         RowDivider()
-        NavRow(EnclaveIcons.Car, Color(0xFF8A8F98), "Drive mode", "Big buttons for the car") { open(SettingsPage.DRIVE) }
+        NavRow(EnclaveIcons.Car, Color(0xFF8A8F98), "Drive mode", null) { open(SettingsPage.DRIVE) }
     }
     Group {
-        NavRow(Icons.Outlined.Settings, Color(0xFF6E7A88), "Phone settings", "Wi‑Fi, Bluetooth, display…") { open(SettingsPage.PHONE) }
+        NavRow(Icons.Outlined.Settings, Color(0xFF6E7A88), "Phone settings", null) { open(SettingsPage.PHONE) }
         RowDivider()
         NavRow(Icons.Outlined.CheckCircle, Color(0xFF5BB08A), "Default home app",
-            if (isDefaultHome) "Enclave" else "Not Enclave — tap to change") { actions.requestDefaultHome() }
+            if (isDefaultHome) "Enclave" else "Not set") { actions.requestDefaultHome() }
     }
     Group {
-        NavRow(Icons.Outlined.Info, Color(0xFF7C8CF0), "Tips", "Swipes, long-presses and what Android allows") { open(SettingsPage.TIPS) }
-        RowDivider()
         NavRow(Icons.Outlined.Refresh, Color(0xFF4FA3C7), "Run setup again", null) { actions.runSetup() }
         RowDivider()
-        NavRow(Icons.Outlined.KeyboardArrowDown, Color(0xFF5BB08A), "About & updates",
-            "Version ${Updater.CURRENT_VERSION}" + if (newer != null) " · update available" else "") { open(SettingsPage.UPDATES) }
+        NavRow(Icons.Outlined.Info, Color(0xFF7C8CF0), "About",
+            Updater.CURRENT_VERSION + if (newer != null) " · update available" else "") { open(SettingsPage.UPDATES) }
     }
-    Text("Enclave ${Updater.CURRENT_VERSION} (${io.github.rayalavcp.enclave.BuildConfig.GIT_COMMIT})", color = palette.faint, fontSize = 12.sp,
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp), textAlign = TextAlign.Center)
 }
 
 /** A grouped, rounded block, like the cards in Samsung / iPhone settings. */
@@ -341,11 +336,7 @@ private fun WallpaperPage(settings: Settings, dark: Boolean, actions: SettingsAc
         Chips(WallpaperSource.entries, settings.wallpaperSource, { it.label }) {
             if (it == WallpaperSource.PHOTO && settings.photoVersion == 0L) actions.pickWallpaperPhoto() else prefs.setWallpaperSource(it)
         }
-        Hint(when (settings.wallpaperSource) {
-            WallpaperSource.ENCLAVE -> "Drawn by Enclave, with moving weather. Nothing to set up."
-            WallpaperSource.PHOTO -> "Your picture, shown by Enclave."
-            WallpaperSource.PHONE -> "Whatever wallpaper the phone has. Change it in the phone's settings."
-        })
+        Spacer(Modifier.height(8.dp))
         if (settings.wallpaperSource == WallpaperSource.PHOTO) {
             OutlinedButton(onClick = actions::pickWallpaperPhoto, modifier = Modifier.padding(bottom = 6.dp)) { Text("Choose another picture") }
         }
@@ -354,23 +345,21 @@ private fun WallpaperPage(settings: Settings, dark: Boolean, actions: SettingsAc
         Group {
             Label("Scene")
             ScenePicker(settings, dark, prefs)
-            Hint("Follows light / dark mode. Picking a scene also picks a matching theme.")
+            Spacer(Modifier.height(8.dp))
         }
         Group {
             Label("Weather effect"); Chips(Effect.entries, settings.effect, { it.label }, prefs::setEffect)
             SwitchRow("Animate", settings.animateWallpaper, prefs::setAnimateWallpaper)
-            Hint("Moves only while the home screen is showing.")
         }
     }
     Group {
         Label("Dim: ${(settings.wallpaperDim * 100).roundToInt()}%")
         Slider(value = settings.wallpaperDim, onValueChange = prefs::setWallpaperDim, valueRange = 0f..0.6f)
-        Hint("Darkens the wallpaper so text is easier to read.")
     }
     if (settings.wallpaperSource != WallpaperSource.PHONE) Group {
         Spacer(Modifier.height(6.dp))
-        Button(onClick = actions::setPhoneWallpaper) { Text("Also use on lock screen") }
-        Hint("Sets the same picture as the phone's wallpaper (home and lock screen), so it matches when you switch apps too. Still, without the moving effect.")
+        OutlinedButton(onClick = actions::setPhoneWallpaper) { Text("Set as phone and lock screen wallpaper") }
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -379,11 +368,7 @@ private fun HomePage(settings: Settings, prefs: LauncherPrefs) {
     Group {
         Label("App list style")
         Chips(HomeStyle.entries, settings.homeStyle, { it.label }, prefs::setHomeStyle)
-        Hint(when (settings.homeStyle) {
-            HomeStyle.LIST -> "A simple list above the quick bar."
-            HomeStyle.WHEEL -> "Scroll the list: the app in the middle zooms in, the rest shrink and fade."
-            HomeStyle.GRID -> "Icons in rows of four."
-        })
+        Spacer(Modifier.height(8.dp))
     }
     Group {
         Label("Icon size"); Chips(IconSize.entries, settings.iconSize, { it.label }, prefs::setIconSize)
@@ -400,40 +385,33 @@ private fun HomePage(settings: Settings, prefs: LauncherPrefs) {
         SwitchRow("Show clock", settings.showClock, prefs::setShowClock)
         SwitchRow("Show date", settings.showDate, prefs::setShowDate)
         SwitchRow("Hide status bar", settings.hideStatusBar, prefs::setHideStatusBar)
-        Hint("With the status bar hidden, swipe down from the top edge to see it.")
-    }
-    Group {
-        Hint("Choose home apps in All apps: long-press an app → Add to home.")
-        Hint("Long-press a home app to reorder it or add it to the quick bar.")
     }
 }
 
 @Composable
-private fun DrawerPage(settings: Settings, appLabels: Map<String, String>, prefs: LauncherPrefs) {
+private fun DrawerPage(settings: Settings, appLabels: Map<String, String>, usageAccess: Boolean, prefs: LauncherPrefs, onUsageAccess: () -> Unit) {
     Group {
         Label("Layout"); Chips(DrawerLayout.entries, settings.drawerLayout, { it.label }, prefs::setDrawerLayout)
         Spacer(Modifier.height(8.dp))
     }
     Group {
         SwitchRow("A–Z scrubber", settings.drawerScrubber, prefs::setDrawerScrubber)
-        Hint("Slide along the letters on the right edge to jump through your apps.")
         SwitchRow("Recent apps", settings.showRecents, prefs::setShowRecents)
-        Hint("The last apps you opened from Enclave, at the top of All apps.")
-        if (settings.recentApps.isNotEmpty()) TextButton(onClick = prefs::clearRecents) { Text("Clear recent apps") }
+        if (settings.showRecents && !usageAccess) {
+            OutlinedButton(onClick = onUsageAccess, modifier = Modifier.padding(vertical = 4.dp)) { Text("Include apps opened elsewhere") }
+        }
+        if (settings.showRecents) TextButton(onClick = prefs::clearRecents) { Text("Clear recent apps") }
         SwitchRow("Open keyboard", settings.drawerKeyboard, prefs::setDrawerKeyboard)
-        Hint("Start typing to search as soon as All apps opens.")
     }
     Group {
         Label("Search")
         SwitchRow("Open when only one app matches", settings.searchAutoOpen, prefs::setSearchAutoOpen)
-        SwitchRow("Offer web and Play Store search", settings.searchWeb, prefs::setSearchWeb)
-        Hint("Search also finds apps by their first letters (“gm” finds Google Maps) and does sums (“12*8”).")
+        SwitchRow("Web and Play Store search", settings.searchWeb, prefs::setSearchWeb)
     }
     Group {
         Label("Hidden apps")
-        if (settings.hiddenApps.isEmpty()) Hint("None. Long-press an app in All apps → Hide from All apps.")
+        if (settings.hiddenApps.isEmpty()) Hint("None")
         else {
-            Hint("${settings.hiddenApps.size} hidden. They still show up when you search.")
             settings.hiddenApps.sortedBy { appLabels[it]?.lowercase() ?: it }.forEach { key ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(appLabels[key] ?: key.substringBefore('/'), fontSize = 16.sp, modifier = Modifier.weight(1f))
@@ -450,11 +428,9 @@ private fun GesturesPage(settings: Settings, appLabels: Map<String, String>, loc
     Group {
         Label("Double-tap on home"); Chips(DoubleTap.entries, settings.doubleTap, { it.label }, prefs::setDoubleTap)
         if (settings.doubleTap == DoubleTap.LOCK) {
-            if (lockServiceOn) Hint("Ready: double-tap an empty part of the home screen.")
-            else {
-                Hint("Android only lets apps lock the screen through Accessibility. Turn on “Enclave: double-tap to lock” there. It can only lock the screen — it doesn't read anything.")
-                Hint("On Android 13 and later, apps installed from a file may first need: App info → ⋮ → Allow restricted settings.")
-                OutlinedButton(onClick = actions::openAccessibilitySettings, modifier = Modifier.padding(vertical = 4.dp)) { Text("Open Accessibility settings") }
+            if (!lockServiceOn) {
+                OutlinedButton(onClick = actions::openAccessibilitySettings, modifier = Modifier.padding(vertical = 4.dp)) { Text("Allow in Accessibility") }
+                Hint("Greyed out? App info → ⋮ → Allow restricted settings.")
             }
         }
     }
@@ -476,16 +452,11 @@ private fun GesturesPage(settings: Settings, appLabels: Map<String, String>, loc
     }
     Group {
         Label("Swipe down on home"); Chips(SwipeDown.entries, settings.swipeDown, { it.label }, prefs::setSwipeDown)
-        Hint("Opening notifications uses a part of Android that phones may block. If nothing happens, choose App search.")
+        Spacer(Modifier.height(8.dp))
     }
     Group {
         SwitchRow("Vibrate on long-press", settings.haptics, prefs::setHaptics)
-        SwitchRow("Zoom apps open from their icon", settings.openAnimation, prefs::setOpenAnimation)
-        Hint("Some phones use their own animation instead.")
-    }
-    Group {
-        Label("Always")
-        Hint("Swipe up: All apps · Swipe left: Work apps · Long-press empty space: menu · Tap the clock: alarms")
+        SwitchRow("Open apps from their icon", settings.openAnimation, prefs::setOpenAnimation)
     }
 }
 
@@ -493,7 +464,7 @@ private fun GesturesPage(settings: Settings, appLabels: Map<String, String>, loc
 private fun WorkPage(settings: Settings, workReport: List<String>, actions: SettingsActions) {
     val work = workReport.firstOrNull { it.startsWith("Work") }
     Group {
-        Label(if (work != null) "Work profile found" else "No work profile found")
+        Label(if (work != null) "Work profile" else "No work profile")
         if (work != null) {
             Hint(work)
             Row(Modifier.padding(vertical = 4.dp)) {
@@ -501,18 +472,15 @@ private fun WorkPage(settings: Settings, workReport: List<String>, actions: Sett
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = { actions.setWorkPaused(true) }) { Text("Pause") }
             }
-        } else {
-            Hint("Enclave shows work apps when the phone has an Android work profile (set up by your company or an app like Intune or Google Workspace).")
-            Hint("Samsung Secure Folder is not a work profile: it shows as an app in your list.")
         }
     }
     Group {
-        Label("Lock Work again"); Chips(Relock.entries, settings.relock, { it.label }, actions.prefs::setRelock)
-        Hint("After you leave Enclave. Opening Work then asks for your fingerprint again.")
+        Label("Lock again after leaving"); Chips(Relock.entries, settings.relock, { it.label }, actions.prefs::setRelock)
+        Spacer(Modifier.height(8.dp))
     }
     Group {
-        Label("What Enclave can see")
-        if (workReport.isEmpty()) Hint("No profiles reported.")
+        Label("Profiles")
+        if (workReport.isEmpty()) Hint("None")
         workReport.forEach { Hint(it) }
     }
 }
@@ -522,14 +490,14 @@ private fun IconsPage(settings: Settings, iconPacks: List<IconPackInfo>, actions
     val palette = LocalPalette.current
     val prefs = actions.prefs
     Group {
-        Label("Built-in styles")
+        Label("Style")
         Chips(IconPackId.builtIn.map { it.first }, settings.iconPack.takeIf { s -> IconPackId.builtIn.any { it.first == s } },
             { id -> IconPackId.builtIn.first { it.first == id }.second }, prefs::setIconPack)
-        Hint("Styles recolour each app's own icon.")
+        Spacer(Modifier.height(8.dp))
     }
     Group {
         Label("Installed icon packs")
-        if (iconPacks.isEmpty()) Hint("None installed. Icon packs made for Nova or other launchers work here.")
+        if (iconPacks.isEmpty()) Hint("None")
         iconPacks.forEach { pack ->
             Row(Modifier.fillMaxWidth().clickable { prefs.setIconPack(pack.packageName) }.padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -539,7 +507,6 @@ private fun IconsPage(settings: Settings, iconPacks: List<IconPackInfo>, actions
         }
         OutlinedButton(onClick = actions::findIconPacks, modifier = Modifier.padding(vertical = 4.dp)) { Text("Find icon packs") }
     }
-    Group { Hint("Custom icon for one app: long-press it → Change icon.") }
 }
 
 @Composable
@@ -547,7 +514,7 @@ private fun WidgetsPage(settings: Settings, hostedWidgets: List<HostedWidget>, l
     Group { WidgetToggles(settings, locationAllowed, calendarAllowed, actions) }
     Group {
         Label("From other apps")
-        if (hostedWidgets.isEmpty()) Hint("None yet.")
+        if (hostedWidgets.isEmpty()) Hint("None")
         hostedWidgets.forEach { w ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(w.label, fontSize = 17.sp, modifier = Modifier.weight(1f))
@@ -569,8 +536,7 @@ internal fun WidgetToggles(settings: Settings, locationAllowed: Boolean, calenda
             Column(Modifier.padding(start = 12.dp, bottom = 6.dp)) {
                 when (id) {
                     BuiltInWidget.WEATHER -> WeatherOptions(settings, locationAllowed, actions)
-                    BuiltInWidget.EVENT -> if (calendarAllowed) Hint("Shows your next calendar event in the coming week.")
-                        else OutlinedButton(onClick = actions::requestCalendar) { Text("Allow calendar access") }
+                    BuiltInWidget.EVENT -> if (!calendarAllowed) OutlinedButton(onClick = actions::requestCalendar) { Text("Allow calendar access") }
                     BuiltInWidget.COUNTDOWN -> CountdownOptions(settings, actions)
                     BuiltInWidget.WORLD_CLOCK -> WorldClockOptions(settings.worldZone, prefs::setWorldZone)
                     BuiltInWidget.NOTE -> {
@@ -588,13 +554,13 @@ internal fun WidgetToggles(settings: Settings, locationAllowed: Boolean, calenda
 private fun DrivePage(settings: Settings, actions: SettingsActions) {
     val prefs = actions.prefs
     Group {
-        Button(onClick = actions::openDrive, modifier = Modifier.padding(top = 8.dp)) { Text("Open drive mode") }
-        Hint(if (settings.driveApps.isEmpty()) "Apps: chosen automatically (maps, music, phone, messages)."
-             else "Apps: ${settings.driveApps.size} chosen. Long-press an app → Add to / Remove from drive mode.")
-        if (settings.driveApps.isNotEmpty()) TextButton(onClick = prefs::resetDriveApps) { Text("Choose automatically again") }
+        Button(onClick = actions::openDrive, modifier = Modifier.padding(vertical = 8.dp)) { Text("Open drive mode") }
     }
     Group {
-        Hint("Quick access: add the Drive mode tile to Quick Settings (swipe down twice → edit), or long-press the Enclave icon.")
+        Label("Apps")
+        Hint(if (settings.driveApps.isEmpty()) "Automatic" else "${settings.driveApps.size} chosen")
+        if (settings.driveApps.isNotEmpty()) TextButton(onClick = prefs::resetDriveApps) { Text("Reset to automatic") }
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -616,11 +582,11 @@ private fun PhonePage(phoneSettings: List<PhoneSetting>, actions: SettingsAction
 private fun UpdatesPage(settings: Settings, state: UpdateState, actions: SettingsActions) {
     Group {
         Label("Enclave ${Updater.CURRENT_VERSION}")
-        Hint("Build ${io.github.rayalavcp.enclave.BuildConfig.GIT_COMMIT} · version code ${Updater.CURRENT_CODE}")
+        Hint("Build ${io.github.rayalavcp.enclave.BuildConfig.GIT_COMMIT}")
         if (settings.lastUpdateCheck > 0) {
             val at = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
                 .format(java.util.Date(settings.lastUpdateCheck))
-            Hint("Last checked: $at")
+            Hint("Checked $at")
         }
     }
     Group {
@@ -629,32 +595,29 @@ private fun UpdatesPage(settings: Settings, state: UpdateState, actions: Setting
             UpdateState.Idle -> Button(onClick = actions::checkForUpdates) { Text("Check for updates") }
             UpdateState.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Checking GitHub…", modifier = Modifier.padding(start = 12.dp))
+                Text("Checking…", modifier = Modifier.padding(start = 12.dp))
             }
             is UpdateState.UpToDate -> {
-                Text("You're up to date", fontSize = 17.sp)
-                state.latest?.let { Hint("Newest on GitHub: ${it.versionName} (${it.commit})") }
+                Text("Up to date", fontSize = 17.sp)
                 OutlinedButton(onClick = actions::checkForUpdates, modifier = Modifier.padding(top = 4.dp)) { Text("Check again") }
             }
             is UpdateState.Available -> {
                 Text("${state.release.versionName} is available", fontSize = 17.sp)
                 if (state.release.notes.isNotBlank()) Hint(state.release.notes)
-                Hint("${state.release.size / (1024 * 1024)} MB · build ${state.release.commit}")
-                Button(onClick = { actions.installUpdate(state.release) }, modifier = Modifier.padding(top = 4.dp)) { Text("Download and install") }
+                Hint("${state.release.size / (1024 * 1024)} MB")
+                Button(onClick = { actions.installUpdate(state.release) }, modifier = Modifier.padding(top = 4.dp)) { Text("Install") }
             }
             is UpdateState.NeedsPermission -> {
                 Text("${state.release.versionName} is available", fontSize = 17.sp)
-                Hint("To update itself, Enclave needs Android's permission to install apps. Turn on “Allow from this source”, come back, and tap Check again.")
                 Button(onClick = actions::allowInstalls, modifier = Modifier.padding(top = 4.dp)) { Text("Allow updates") }
                 OutlinedButton(onClick = actions::checkForUpdates, modifier = Modifier.padding(top = 4.dp)) { Text("Check again") }
             }
             is UpdateState.Downloading -> {
-                Text("Downloading ${state.release.versionName}… ${state.percent}%", fontSize = 17.sp)
+                Text("Downloading… ${state.percent}%", fontSize = 17.sp)
                 LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
             }
             UpdateState.Installing -> {
                 Text("Installing…", fontSize = 17.sp)
-                Hint("Android will ask you to confirm. Enclave restarts on the new version.")
             }
             is UpdateState.Failed -> {
                 Text(state.message, fontSize = 16.sp)
@@ -664,36 +627,19 @@ private fun UpdatesPage(settings: Settings, state: UpdateState, actions: Setting
         Spacer(Modifier.height(6.dp))
     }
     Group {
-        SwitchRow("Check automatically", settings.autoCheckUpdates, actions.prefs::setAutoCheckUpdates)
-        Hint("Once a day, when you come back to the home screen. It only checks — installing always waits for you.")
-    }
-    Group {
-        Hint("Updates come from github.com/rayalavcp/Enclave. Enclave checks the download's size and checksum, and that it's signed with the same key as the Enclave you have; Android checks the signature again before installing.")
-        TextButton(onClick = actions::openOnGitHub) { Text("Open on GitHub") }
+        SwitchRow("Check daily", settings.autoCheckUpdates, actions.prefs::setAutoCheckUpdates)
+        TextButton(onClick = actions::openOnGitHub) { Text("GitHub") }
     }
 }
 
-@Composable
-private fun TipsPage() {
-    Group {
-        Tips.all.forEach { (title, text) ->
-            Text(title, fontSize = 17.sp, modifier = Modifier.padding(top = 10.dp))
-            Hint(text)
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
-/** How to get around, shown in Settings and at the end of setup. */
+/** The gestures, listed once at the end of setup. */
 internal object Tips {
     val all = listOf(
-        "Swipe up" to "All your apps, with search.",
-        "Swipe left" to "Work apps (asks for your fingerprint).",
-        "Long-press empty space" to "Wallpaper, widgets, settings and drive mode.",
-        "Long-press an app" to "Its shortcuts, rename it, add it to home or the quick bar, change its icon, or open app info.",
-        "Search" to "Type a few letters or first letters (“gm” finds Google Maps), or a sum like 12*8.",
-        "Tap the clock" to "Your alarms.",
-        "Recent apps screen" to "That screen and its gesture come from your phone, not Enclave. Android doesn't let other home apps replace it. Enclave keeps its own Recent row in All apps.",
+        "Swipe up" to "All apps",
+        "Swipe left" to "Work apps",
+        "Long-press" to "Settings and widgets",
+        "Long-press an app" to "Options",
+        "Tap the clock" to "Alarms",
     )
 }
 
@@ -702,11 +648,7 @@ internal object Tips {
 internal fun WeatherOptions(settings: Settings, locationAllowed: Boolean, actions: SettingsActions) {
     val prefs = actions.prefs
     val place = settings.weatherPlace
-    Hint(when {
-        place != null -> "Showing weather for ${place.name}"
-        locationAllowed -> "Using your approximate location"
-        else -> "Choose a city, or use your approximate location"
-    })
+    if (place != null) Hint(place.name)
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<WeatherPlace>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
@@ -722,7 +664,7 @@ internal fun WeatherOptions(settings: Settings, locationAllowed: Boolean, action
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
     when {
         searching -> Hint("Searching…")
-        failed -> Hint("Couldn't search. Check your connection.")
+        failed -> Hint("No connection")
         query.trim().length >= 2 && results.isEmpty() -> Hint("No places found")
     }
     results.forEach { r ->
@@ -736,14 +678,14 @@ internal fun WeatherOptions(settings: Settings, locationAllowed: Boolean, action
     }
     Label("Units")
     Chips(TempUnit.entries, settings.tempUnit, { it.label }, prefs::setTempUnit)
-    Hint("Weather data by Open-Meteo.com. Tap the weather on the home screen to refresh it.")
+    Hint("Open-Meteo.com")
 }
 
 @Composable
 internal fun CountdownOptions(settings: Settings, actions: SettingsActions) {
     var label by remember(settings.countdownLabel) { mutableStateOf(settings.countdownLabel) }
     OutlinedTextField(value = label, onValueChange = { label = it.take(30); actions.prefs.setCountdown(label, settings.countdownDay) },
-        label = { Text("What are you counting down to?") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
     val day = settings.countdownDay?.let { java.time.LocalDate.ofEpochDay(it) }
     OutlinedButton(onClick = actions::pickCountdownDate) {
         Text(day?.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)) ?: "Pick a date")
@@ -753,19 +695,19 @@ internal fun CountdownOptions(settings: Settings, actions: SettingsActions) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WorldClockOptions(zone: String?, onPick: (String?) -> Unit) {
-    Hint(if (zone != null) "Showing ${zoneCity(zone)}" else "Search for a city or time zone")
+    if (zone != null) Hint(zoneCity(zone))
     var query by remember { mutableStateOf("") }
     val all = remember { java.time.ZoneId.getAvailableZoneIds().filter { '/' in it && !it.startsWith("Etc/") && !it.startsWith("SystemV/") }.sorted() }
     val matches = remember(query) {
         val q = query.trim().replace(' ', '_')
         if (q.length < 2) emptyList() else all.filter { it.contains(q, ignoreCase = true) }.take(8)
     }
-    OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("City or zone, e.g. Tokyo") }, singleLine = true,
+    OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("City") }, singleLine = true,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         matches.forEach { z -> AssistChip(onClick = { onPick(z); query = "" }, label = { Text(zoneCity(z)) }) }
     }
-    if (query.trim().length >= 2 && matches.isEmpty()) Hint("Only cities that name a time zone are listed (e.g. Kolkata, not Mumbai).")
+    if (query.trim().length >= 2 && matches.isEmpty()) Hint("No match. Try a nearby major city.")
 }
 
 @Composable

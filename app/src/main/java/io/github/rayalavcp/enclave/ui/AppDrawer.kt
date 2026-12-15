@@ -92,7 +92,7 @@ internal fun DrawerContent(
             actions.launch(visible.first())
         }
     }
-    val recents = if (settings.showRecents && query.isBlank()) state.resolve(settings.recentApps).filter { it in inTab }.take(5) else emptyList()
+    val recents = if (settings.showRecents && query.isBlank()) state.resolve(state.recentKeys).filter { it in inTab }.take(5) else emptyList()
 
     // Swipe left → Work (asks for the fingerprint), swipe right → Personal.
     val threshold = with(LocalDensity.current) { 80.dp.toPx() }
@@ -151,7 +151,7 @@ internal fun DrawerContent(
         }
 
         if (tab == Tab.WORK && workProfile?.paused == true) {
-            Text("Work apps are paused. Turn them on with the switch above.", color = palette.dim, modifier = Modifier.padding(vertical = 16.dp))
+            Text("Work apps paused", color = palette.dim, modifier = Modifier.padding(vertical = 16.dp))
         }
 
         if (recents.isNotEmpty()) {
@@ -169,7 +169,7 @@ internal fun DrawerContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("= $sum", fontSize = 26.sp, fontWeight = FontWeight.Light, modifier = Modifier.weight(1f))
-                Text("Tap to copy", color = palette.dim, fontSize = 12.sp)
+                Text("Copy", color = palette.dim, fontSize = 12.sp)
             }
         }
 

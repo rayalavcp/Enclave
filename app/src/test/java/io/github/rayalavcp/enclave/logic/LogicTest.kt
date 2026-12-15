@@ -78,6 +78,11 @@ class LogicTest {
         assertEquals(300L, ScreenTime.total(e, start = 0, now = 1000, exclude = "me"))
     }
 
+    @Test fun recents_newestFirstAndDistinct() {
+        val events = listOf("maps" to 10L, "mail" to 20L, "maps" to 30L, "me" to 40L, "chat" to 25L)
+        assertEquals(listOf("maps", "chat", "mail"), ScreenTime.byLastUse(events, exclude = "me"))
+    }
+
     @Test fun screenTime_format() {
         assertEquals("45 min", ScreenTime.format(45 * 60_000L))
         assertEquals("2 h 14 min", ScreenTime.format((2 * 60 + 14) * 60_000L))

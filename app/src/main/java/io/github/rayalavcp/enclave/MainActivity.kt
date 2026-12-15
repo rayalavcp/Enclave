@@ -27,6 +27,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.rayalavcp.enclave.data.WallpaperSource
 import io.github.rayalavcp.enclave.gestures.LockService
+import io.github.rayalavcp.enclave.data.ScreenTime
 import io.github.rayalavcp.enclave.update.Release
 import io.github.rayalavcp.enclave.update.Updater
 import io.github.rayalavcp.enclave.wallpaper.PhotoWallpaper
@@ -169,6 +170,7 @@ class MainActivity : FragmentActivity() {
                                 iconPacks = packs,
                                 appLabels = remember(state.apps) { state.apps.associate { it.key to it.label } },
                                 lockServiceOn = remember(resumeCount) { LockService.isEnabled(this@MainActivity) },
+                                usageAccess = remember(resumeCount) { ScreenTime.hasAccess(this@MainActivity) },
                                 updateState = Updater.state.collectAsStateWithLifecycle().value,
                                 phoneSettings = PHONE_SETTINGS,
                                 actions = settingsActions(dark),
@@ -239,6 +241,10 @@ class MainActivity : FragmentActivity() {
         override fun openOnGitHub() {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/rayalavcp/Enclave"))) }
         }
+        override fun openUsageAccess() {
+            runCatching { startActivity(Intent(AndroidSettings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                .onFailure { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) }
+        }
         override fun openAccessibilitySettings() {
             runCatching { startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 .onFailure { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) }
@@ -299,6 +305,7 @@ class MainActivity : FragmentActivity() {
         vm.refresh()
         vm.refreshWeather()
         vm.checkForUpdates()
+        vm.refreshRecents()
         resumeCount++ // re-check icon packs and live wallpaper after visiting other apps
     }
 

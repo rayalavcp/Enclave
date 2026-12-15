@@ -17,8 +17,6 @@ import io.github.rayalavcp.enclave.ui.theme.LocalPalette
 @Composable
 fun QuickBar(apps: List<AppEntry>, actions: AppActions, modifier: Modifier = Modifier) {
     if (apps.isEmpty()) {
-        Text("Long-press an app → Add to quick bar", color = LocalPalette.current.faint, fontSize = 13.sp,
-            modifier = modifier.fillMaxWidth().padding(vertical = 8.dp))
         return
     }
     Row(modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {

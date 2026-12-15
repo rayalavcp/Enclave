@@ -65,19 +65,18 @@ fun SetupScreen(
 
         AnimatedContent(step, Modifier.weight(1f), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "setup") { s ->
             when (s) {
-                SetupStep.WELCOME -> Page("Welcome to Enclave", "A calm, minimal home screen — with your work apps behind your fingerprint.") {}
-                SetupStep.DEFAULT -> Page("Make it your home",
-                    "So the Home button and gestures bring you to Enclave. You can switch back any time in your phone's settings.") {
+                SetupStep.WELCOME -> Page("Enclave", null) {}
+                SetupStep.DEFAULT -> Page("Default home app", null) {
                     if (isDefaultHome) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = palette.accent)
-                            Text("Enclave is your home app", fontSize = 17.sp, modifier = Modifier.padding(start = 10.dp))
+                            Text("Done", fontSize = 17.sp, modifier = Modifier.padding(start = 10.dp))
                         }
                     } else {
-                        Button(onClick = actions::requestDefaultHome) { Text("Set Enclave as default") }
+                        Button(onClick = actions::requestDefaultHome) { Text("Set as default") }
                     }
                 }
-                SetupStep.LOOK -> Page("Pick a look", "Change any of this later: long-press the home screen.") {
+                SetupStep.LOOK -> Page("Look", null) {
                     Label("Mode"); Chips(Mode.entries, settings.mode, { it.label }, actions.prefs::setMode)
                     Label("Wallpaper")
                     ScenePicker(settings.copy(scene = if (settings.wallpaperSource == WallpaperSource.ENCLAVE) settings.scene else ""), dark, actions.prefs)
@@ -90,16 +89,14 @@ fun SetupScreen(
                             Text(if (settings.wallpaperSource == WallpaperSource.PHONE) "Phone's wallpaper ✓" else "Keep phone's")
                         }
                     }
-                    Hint("Enclave draws the wallpaper itself, so there's nothing to set up.")
                     Label("Theme"); ThemePicker(settings.themeId, dark, actions.prefs::setTheme)
                 }
                 SetupStep.APPS -> AppsStep(settings, apps) { actions.prefs.toggleHomeApp(it.key) }
-                SetupStep.WIDGETS -> Page("Widgets", "A few quiet lines under the clock. All optional.") {
+                SetupStep.WIDGETS -> Page("Widgets", null) {
                     WidgetToggles(settings, locationAllowed, calendarAllowed, actions,
                         only = listOf(BuiltInWidget.WEATHER, BuiltInWidget.EVENT, BuiltInWidget.ALARM, BuiltInWidget.BATTERY))
-                    Hint("More widgets, including ones from other apps, are in Settings → Widgets.")
                 }
-                SetupStep.DONE -> Page("You're set", "Your home screen stays clean. Everything else is a gesture away:") {
+                SetupStep.DONE -> Page("Gestures", null) {
                     Tips.all.forEach { (title, text) ->
                         Text(title, fontSize = 17.sp, modifier = Modifier.padding(top = 10.dp))
                         Hint(text)
@@ -124,11 +121,12 @@ fun SetupScreen(
 }
 
 @Composable
-private fun Page(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+private fun Page(title: String, subtitle: String?, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(36.dp))
         Text(title, fontSize = 32.sp, fontWeight = FontWeight.Light, lineHeight = 38.sp)
-        Text(subtitle, fontSize = 16.sp, lineHeight = 22.sp, color = LocalPalette.current.dim, modifier = Modifier.padding(top = 10.dp, bottom = 20.dp))
+        if (subtitle != null) Text(subtitle, fontSize = 16.sp, lineHeight = 22.sp, color = LocalPalette.current.dim, modifier = Modifier.padding(top = 10.dp))
+        Spacer(Modifier.height(20.dp))
         content()
     }
 }
