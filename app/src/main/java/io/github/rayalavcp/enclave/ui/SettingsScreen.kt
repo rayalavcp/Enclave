@@ -61,6 +61,7 @@ interface SettingsActions {
     fun setPhoneWallpaper() {}
     fun pickWallpaperPhoto() {}
     fun setWorkPaused(paused: Boolean) {}
+    fun openAccessibilitySettings() {}
     fun addAppWidget()
     fun removeAppWidget(id: Int)
     fun openPhoneSetting(action: String)
@@ -103,6 +104,7 @@ fun SettingsScreen(
     workReport: List<String> = emptyList(),
     iconPacks: List<IconPackInfo>,
     appLabels: Map<String, String> = emptyMap(),
+    lockServiceOn: Boolean = false,
     phoneSettings: List<PhoneSetting>,
     actions: SettingsActions,
 ) {
@@ -134,7 +136,7 @@ fun SettingsScreen(
             SettingsPage.WALLPAPER -> item { WallpaperPage(settings, dark, actions) }
             SettingsPage.HOME -> item { HomePage(settings, actions.prefs) }
             SettingsPage.DRAWER -> item { DrawerPage(settings, appLabels, actions.prefs) }
-            SettingsPage.GESTURES -> item { GesturesPage(settings, actions.prefs) }
+            SettingsPage.GESTURES -> item { GesturesPage(settings, appLabels, lockServiceOn, actions) }
             SettingsPage.WORK -> item { WorkPage(settings, workReport, actions) }
             SettingsPage.ICONS -> item { IconsPage(settings, iconPacks, actions) }
             SettingsPage.WIDGETS -> item { WidgetsPage(settings, hostedWidgets, locationAllowed, calendarAllowed, actions) }
@@ -400,6 +402,12 @@ private fun DrawerPage(settings: Settings, appLabels: Map<String, String>, prefs
         Hint("Start typing to search as soon as All apps opens.")
     }
     Group {
+        Label("Search")
+        SwitchRow("Open when only one app matches", settings.searchAutoOpen, prefs::setSearchAutoOpen)
+        SwitchRow("Offer web and Play Store search", settings.searchWeb, prefs::setSearchWeb)
+        Hint("Search also finds apps by their first letters (“gm” finds Google Maps) and does sums (“12*8”).")
+    }
+    Group {
         Label("Hidden apps")
         if (settings.hiddenApps.isEmpty()) Hint("None. Long-press an app in All apps → Hide from All apps.")
         else {
@@ -415,7 +423,35 @@ private fun DrawerPage(settings: Settings, appLabels: Map<String, String>, prefs
 }
 
 @Composable
-private fun GesturesPage(settings: Settings, prefs: LauncherPrefs) {
+private fun GesturesPage(settings: Settings, appLabels: Map<String, String>, lockServiceOn: Boolean, actions: SettingsActions) {
+    val prefs = actions.prefs
+    Group {
+        Label("Double-tap on home"); Chips(DoubleTap.entries, settings.doubleTap, { it.label }, prefs::setDoubleTap)
+        if (settings.doubleTap == DoubleTap.LOCK) {
+            if (lockServiceOn) Hint("Ready: double-tap an empty part of the home screen.")
+            else {
+                Hint("Android only lets apps lock the screen through Accessibility. Turn on “Enclave: double-tap to lock” there. It can only lock the screen — it doesn't read anything.")
+                Hint("On Android 13 and later, apps installed from a file may first need: App info → ⋮ → Allow restricted settings.")
+                OutlinedButton(onClick = actions::openAccessibilitySettings, modifier = Modifier.padding(vertical = 4.dp)) { Text("Open Accessibility settings") }
+            }
+        }
+    }
+    Group {
+        Label("Swipe right on home"); Chips(SwipeRight.entries, settings.swipeRight, { it.label }) { prefs.setSwipeRight(it) }
+        if (settings.swipeRight == SwipeRight.APP) {
+            var picking by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { picking = true }, modifier = Modifier.padding(vertical = 4.dp)) {
+                    Text(settings.swipeRightApp?.let { appLabels[it] } ?: "Choose app")
+                }
+                DropdownMenu(expanded = picking, onDismissRequest = { picking = false }, modifier = Modifier.heightIn(max = 420.dp)) {
+                    appLabels.entries.sortedBy { it.value.lowercase() }.forEach { (key, label) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = { picking = false; prefs.setSwipeRight(SwipeRight.APP, key) })
+                    }
+                }
+            }
+        }
+    }
     Group {
         Label("Swipe down on home"); Chips(SwipeDown.entries, settings.swipeDown, { it.label }, prefs::setSwipeDown)
         Hint("Opening notifications uses a part of Android that phones may block. If nothing happens, choose App search.")
@@ -571,7 +607,8 @@ internal object Tips {
         "Swipe up" to "All your apps, with search.",
         "Swipe left" to "Work apps (asks for your fingerprint).",
         "Long-press empty space" to "Wallpaper, widgets, settings and drive mode.",
-        "Long-press an app" to "Add it to home or the quick bar, change its icon, or open app info.",
+        "Long-press an app" to "Its shortcuts, rename it, add it to home or the quick bar, change its icon, or open app info.",
+        "Search" to "Type a few letters or first letters (“gm” finds Google Maps), or a sum like 12*8.",
         "Tap the clock" to "Your alarms.",
         "Recent apps screen" to "That screen and its gesture come from your phone, not Enclave. Android doesn't let other home apps replace it. Enclave keeps its own Recent row in All apps.",
     )

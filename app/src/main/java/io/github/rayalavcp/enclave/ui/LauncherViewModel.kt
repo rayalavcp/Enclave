@@ -25,6 +25,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import android.content.pm.ShortcutInfo
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -33,6 +39,11 @@ data class LauncherState(
     val profiles: List<Profile> = emptyList(),
 ) {
     private val byKey by lazy { apps.associateBy { it.key } }
+    /** Apps renamed by the user, re-sorted by their new names. */
+    fun withLabels(labels: Map<String, String>): LauncherState =
+        if (labels.isEmpty()) this
+        else copy(apps = apps.map { a -> labels[a.key]?.let { a.copy(label = it) } ?: a }.sortedBy { it.label.lowercase() })
+
     /** Resolves saved app keys to installed apps, dropping ones that are gone or paused. */
     fun resolve(keys: List<String>): List<AppEntry> = keys.mapNotNull { byKey[it] }
 }
@@ -56,7 +67,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val _state = MutableStateFlow(LauncherState())
-    val state: StateFlow<LauncherState> = _state.asStateFlow()
+    /** Installed apps, with any names the user gave them. */
+    val state: StateFlow<LauncherState> = combine(_state, prefs.settings.map { it.customLabels }.distinctUntilChanged()) { st, labels ->
+        st.withLabels(labels)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, LauncherState())
 
     private val launcherApps = app.getSystemService(LauncherApps::class.java)
 
@@ -97,14 +111,23 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun launch(app: AppEntry) {
+    /** Opens [app]. False if Android couldn't (uninstalled a moment ago, work apps paused...). */
+    fun launch(app: AppEntry): Boolean {
         val (bounds, options) = LaunchOrigin.take(settings.value.openAnimation)
-        repo.launch(app, bounds, options)
-        prefs.addRecent(app.key)
+        return runCatching { repo.launch(app, bounds, options) }
+            .onSuccess { prefs.addRecent(app.key) }
+            .isSuccess
     }
 
+    /** The app's own name, before any rename. */
+    fun originalLabel(app: AppEntry): String? = _state.value.apps.firstOrNull { it.key == app.key }?.label
+
+    fun shortcuts(app: AppEntry): List<ShortcutInfo> = repo.shortcuts(app)
+
+    fun openShortcut(s: ShortcutInfo): Boolean = runCatching { repo.startShortcut(s) }.isSuccess
+
     fun describeProfiles(): List<String> = runCatching { repo.describeProfiles() }.getOrDefault(emptyList())
-    fun appInfo(app: AppEntry) = repo.openAppInfo(app)
+    fun appInfo(app: AppEntry) { runCatching { repo.openAppInfo(app) } }
     /** False if Android refused (for example, the work profile's own lock must be confirmed first). */
     fun setPaused(profile: Profile, paused: Boolean): Boolean = repo.setPaused(profile.user, paused).also { refresh() }
 

@@ -2,6 +2,10 @@ package io.github.rayalavcp.enclave.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import io.github.rayalavcp.enclave.search.AppSearch
+import io.github.rayalavcp.enclave.search.Calculator
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -66,13 +70,28 @@ internal fun DrawerContent(
     actions: AppActions,
     onClose: () -> Unit,
     focusSearch: Boolean = false,
+    onWebSearch: (String) -> Unit = {},
+    onStoreSearch: (String) -> Unit = {},
+    onCopy: (String) -> Unit = {},
 ) {
     val palette = LocalPalette.current
     val workProfile = state.profiles.firstOrNull { it.kind == ProfileKind.WORK }
     val inTab: List<AppEntry> = state.apps
         .filter { if (tab == Tab.WORK) it.profileKind == ProfileKind.WORK else it.profileKind != ProfileKind.WORK }
-    val visible = if (query.isBlank()) inTab.filter { it.key !in settings.hiddenApps }
-                  else inTab.filter { it.label.contains(query.trim(), ignoreCase = true) } // search finds hidden apps too
+    val searching = query.isNotBlank()
+    // Search ranks the best matches first, and finds hidden apps too.
+    val visible = remember(inTab, query, settings.hiddenApps) {
+        if (!searching) inTab.filter { it.key !in settings.hiddenApps } else AppSearch.rank(inTab, query) { it.label }
+    }
+    val sum = remember(query) { if (searching) Calculator.evaluate(query)?.let(Calculator::format) else null }
+
+    // Optional: open the app straight away when only one matches.
+    LaunchedEffect(visible, query) {
+        if (settings.searchAutoOpen && searching && query.trim().length >= 2 && visible.size == 1 && sum == null) {
+            kotlinx.coroutines.delay(250) // let the last letter land
+            actions.launch(visible.first())
+        }
+    }
     val recents = if (settings.showRecents && query.isBlank()) state.resolve(settings.recentApps).filter { it in inTab }.take(5) else emptyList()
 
     // Swipe left → Work (asks for the fingerprint), swipe right → Personal.
@@ -143,10 +162,21 @@ internal fun DrawerContent(
             HorizontalDivider(Modifier.padding(top = 4.dp, end = 12.dp), thickness = 0.5.dp, color = palette.faint)
         }
 
+        if (sum != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp, end = 12.dp).clip(RoundedCornerShape(16.dp))
+                    .background(palette.text.copy(alpha = 0.06f)).clickable { onCopy(sum) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("= $sum", fontSize = 26.sp, fontWeight = FontWeight.Light, modifier = Modifier.weight(1f))
+                Text("Tap to copy", color = palette.dim, fontSize = 12.sp)
+            }
+        }
+
         Row(Modifier.weight(1f).padding(top = 4.dp)) {
             val letters = remember(visible) { visible.map { indexLetter(it.label) }.distinct() }
             val scope = rememberCoroutineScope()
-            val showScrubber = settings.drawerScrubber && query.isBlank() && letters.size > 4
+            val showScrubber = settings.drawerScrubber && !searching && letters.size > 4
             when (settings.drawerLayout) {
                 DrawerLayout.LIST -> {
                     val list = rememberLazyListState()
@@ -154,6 +184,7 @@ internal fun DrawerContent(
                         items(visible, key = { it.key }) { app ->
                             AppRow(app, actions, settings.iconPosition, settings.alignment, onHome = false, fontSize = 20)
                         }
+                        if (searching && settings.searchWeb) item { SearchElsewhere(query.trim(), visible.isEmpty() && sum == null, onWebSearch, onStoreSearch) }
                         item { Spacer(Modifier.height(24.dp)) }
                     }
                     if (showScrubber) Scrubber(letters) { ch ->
@@ -165,6 +196,9 @@ internal fun DrawerContent(
                     val grid = rememberLazyGridState()
                     LazyVerticalGrid(GridCells.Fixed(4), Modifier.weight(1f), state = grid) {
                         items(visible.size, key = { visible[it].key }) { i -> AppTile(visible[i], actions, onHome = false) }
+                        if (searching && settings.searchWeb) item(span = { GridItemSpan(maxLineSpan) }) {
+                            SearchElsewhere(query.trim(), visible.isEmpty() && sum == null, onWebSearch, onStoreSearch)
+                        }
                         item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(24.dp)) }
                     }
                     if (showScrubber) Scrubber(letters) { ch ->
@@ -174,6 +208,19 @@ internal fun DrawerContent(
                 }
             }
         }
+    }
+}
+
+/** "Search the web" and "Search Play Store" under the results. */
+@Composable
+private fun SearchElsewhere(q: String, nothingFound: Boolean, onWeb: (String) -> Unit, onStore: (String) -> Unit) {
+    val palette = LocalPalette.current
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        if (nothingFound) Text("No apps match “$q”", color = palette.dim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+        Text("Search the web for “$q”", color = palette.accent, fontSize = 16.sp,
+            modifier = Modifier.fillMaxWidth().clickable { onWeb(q) }.padding(vertical = 10.dp))
+        Text("Search Play Store", color = palette.accent, fontSize = 16.sp,
+            modifier = Modifier.fillMaxWidth().clickable { onStore(q) }.padding(vertical = 10.dp))
     }
 }
 

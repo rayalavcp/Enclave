@@ -1,9 +1,7 @@
 package io.github.rayalavcp.enclave.wallpaper
 
 import android.app.WallpaperManager
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -138,15 +136,6 @@ object CalmWallpapers {
             withContext(Dispatchers.IO) { WallpaperManager.getInstance(context).setBitmap(bmp, null, true, which) }
         }
 
-    /** True if Enclave's live wallpaper is the current wallpaper. */
-    fun liveIsActive(context: Context): Boolean =
-        WallpaperManager.getInstance(context).wallpaperInfo?.packageName == context.packageName
-
-    /** Opens Android's preview of the live wallpaper; the user confirms with "Set wallpaper". */
-    fun liveSetIntent(context: Context): Intent =
-        Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
-            .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-                ComponentName(context, EnclaveWallpaperService::class.java))
 
     fun screenSize(context: Context): Pair<Int, Int> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

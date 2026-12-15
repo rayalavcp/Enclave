@@ -1,5 +1,7 @@
 package io.github.rayalavcp.enclave.widgets
 
+import io.github.rayalavcp.enclave.data.ScreenTime
+
 import android.Manifest
 import android.app.AlarmManager
 import android.content.BroadcastReceiver
@@ -67,6 +69,7 @@ fun BuiltInWidgets(s: Settings, weatherMessage: String?, onWeatherTap: () -> Uni
         if (BuiltInWidget.WORLD_CLOCK in on) s.worldZone?.let { WorldClockWidget(it, tick) }
         if (BuiltInWidget.NOTE in on && s.note.isNotBlank()) WidgetLine(s.note)
         if (BuiltInWidget.FLASHLIGHT in on) FlashlightWidget()
+        if (BuiltInWidget.SCREEN_TIME in on) ScreenTimeWidget(tick)
     }
 }
 
@@ -285,4 +288,21 @@ private fun BroadcastEffect(filter: IntentFilter, onReceive: (Intent) -> Unit) {
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)?.let { current(it) }
         onDispose { context.unregisterReceiver(receiver) }
     }
+}
+
+@Composable
+private fun ScreenTimeWidget(tick: Int) {
+    val context = LocalContext.current
+    var text by remember { mutableStateOf<String?>(null) }
+    var allowed by remember { mutableStateOf(true) }
+    LaunchedEffect(tick) {
+        val ms = withContext(Dispatchers.IO) { runCatching { ScreenTime.today(context) }.getOrNull() }
+        allowed = ms != null
+        text = ms?.let { "Screen time today · ${ScreenTime.format(it)}" }
+    }
+    if (!allowed) {
+        WidgetLine("Screen time · tap to allow usage access", Modifier.clickable {
+            runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        })
+    } else text?.let { WidgetLine(it) }
 }

@@ -26,6 +26,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.rayalavcp.enclave.data.WallpaperSource
+import io.github.rayalavcp.enclave.gestures.LockService
 import io.github.rayalavcp.enclave.wallpaper.PhotoWallpaper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -109,7 +110,6 @@ class MainActivity : FragmentActivity() {
         val clear = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = clear, navigationBarStyle = clear)
         window.isNavigationBarContrastEnforced = false
-        window.isStatusBarContrastEnforced = false
         LaunchOrigin.attach(window.decorView)
         workLock = WorkLock(this)
         widgets = AppWidgetController(this, vm.prefs)
@@ -166,6 +166,7 @@ class MainActivity : FragmentActivity() {
                                 workReport = remember(resumeCount, state.profiles) { vm.describeProfiles() },
                                 iconPacks = packs,
                                 appLabels = remember(state.apps) { state.apps.associate { it.key to it.label } },
+                                lockServiceOn = remember(resumeCount) { LockService.isEnabled(this@MainActivity) },
                                 phoneSettings = PHONE_SETTINGS,
                                 actions = settingsActions(dark),
                             )
@@ -205,8 +206,9 @@ class MainActivity : FragmentActivity() {
 
     /** Work apps ask for the fingerprint while Work is locked. */
     private fun launchGuarded(app: AppEntry) {
-        if (app.profileKind != ProfileKind.WORK) return vm.launch(app)
-        workLock.authenticate { if (it == WorkLock.Result.Success) vm.launch(app) }
+        val go = { if (!vm.launch(app)) toast("Couldn't open ${app.label}") }
+        if (app.profileKind != ProfileKind.WORK) return go()
+        workLock.authenticate { if (it == WorkLock.Result.Success) go() }
     }
 
     private fun settingsActions(dark: Boolean) = object : SettingsActions {
@@ -225,6 +227,10 @@ class MainActivity : FragmentActivity() {
             }
         }
         override fun pickWallpaperPhoto() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        override fun openAccessibilitySettings() {
+            runCatching { startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                .onFailure { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) }
+        }
         override fun setWorkPaused(paused: Boolean) {
             val p = vm.state.value.profiles.firstOrNull { it.kind == ProfileKind.WORK } ?: return toast("No work profile found")
             if (!vm.setPaused(p, paused)) toast("Android didn't allow that just now. Try again in a moment.")
@@ -271,8 +277,8 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStart() {
+        workLock.onLauncherStarted() // before super: the screens must see Work as locked straight away
         super.onStart()
-        workLock.onLauncherStarted()
         widgets.startListening()
     }
 

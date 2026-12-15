@@ -1,5 +1,6 @@
 package io.github.rayalavcp.enclave.ui
 
+import android.content.pm.ShortcutInfo
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.DropdownMenu
@@ -33,6 +34,10 @@ data class AppActions(
     val hasCustomIcon: (AppEntry) -> Boolean = { false },
     val toggleHidden: (AppEntry) -> Unit = {},
     val isHidden: (AppEntry) -> Boolean = { false },
+    val rename: (AppEntry) -> Unit = {},
+    /** The app's own shortcuts ("New message"...); only available to the default home app. */
+    val shortcuts: (AppEntry) -> List<ShortcutInfo> = { emptyList() },
+    val openShortcut: (AppEntry, ShortcutInfo) -> Unit = { _, _ -> },
 )
 
 /** One app as a text row, with an optional icon on the left or right. */
@@ -77,6 +82,14 @@ fun AppRow(
 @Composable
 fun AppMenu(app: AppEntry, actions: AppActions, onHome: Boolean, expanded: Boolean, onDismiss: () -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        val shortcuts = remember(expanded, app.key) { if (expanded) actions.shortcuts(app) else emptyList() }
+        if (shortcuts.isNotEmpty()) {
+            shortcuts.forEach { sc ->
+                val label = (sc.shortLabel ?: sc.longLabel)?.toString().orEmpty()
+                if (label.isNotBlank()) MenuItem(label, onDismiss) { actions.openShortcut(app, sc) }
+            }
+            HorizontalDivider()
+        }
         val home = actions.isHome(app)
         MenuItem(if (home) "Remove from home" else "Add to home", onDismiss) { actions.toggleHome(app) }
         if (onHome && home) {
@@ -86,6 +99,7 @@ fun AppMenu(app: AppEntry, actions: AppActions, onHome: Boolean, expanded: Boole
         MenuItem(if (actions.isQuick(app)) "Remove from quick bar" else "Add to quick bar", onDismiss) { actions.toggleQuickBar(app) }
         MenuItem(if (actions.isDrive(app)) "Remove from drive mode" else "Add to drive mode", onDismiss) { actions.toggleDrive(app) }
         HorizontalDivider()
+        MenuItem("Rename…", onDismiss) { actions.rename(app) }
         MenuItem("Change icon…", onDismiss) { actions.pickIcon(app) }
         if (actions.hasCustomIcon(app)) MenuItem("Reset icon", onDismiss) { actions.resetIcon(app) }
         if (!onHome) MenuItem(if (actions.isHidden(app)) "Show in All apps" else "Hide from All apps", onDismiss) { actions.toggleHidden(app) }

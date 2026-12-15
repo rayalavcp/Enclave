@@ -118,7 +118,10 @@ class WeatherRepository(private val context: Context, private val prefs: Launche
     }
 
     private fun fetch(place: WeatherPlace): WeatherNow {
-        val url = "https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}" +
+        // Rounded to 2 decimals (about 1 km): enough for weather, without sending an exact position.
+        val lat = "%.2f".format(Locale.US, place.lat)
+        val lon = "%.2f".format(Locale.US, place.lon)
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
             "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min" +
             "&timezone=auto&forecast_days=1"
         return parse(get(url), place.name.substringBefore(","))
@@ -127,10 +130,18 @@ class WeatherRepository(private val context: Context, private val prefs: Launche
     private fun get(url: String): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 10_000
+        conn.instanceFollowRedirects = false
         conn.readTimeout = 10_000
         try {
             check(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
-            return conn.inputStream.bufferedReader().use { it.readText() }
+            // Responses are a few KB; refuse anything huge.
+            return conn.inputStream.bufferedReader().use { r ->
+                val buf = CharArray(MAX_RESPONSE)
+                var n = 0
+                while (n < MAX_RESPONSE) { val k = r.read(buf, n, MAX_RESPONSE - n); if (k < 0) break; n += k }
+                check(r.read() < 0) { "Response too large" }
+                String(buf, 0, n)
+            }
         } finally {
             conn.disconnect()
         }
@@ -151,6 +162,8 @@ class WeatherRepository(private val context: Context, private val prefs: Launche
     }
 
     companion object {
+        private const val MAX_RESPONSE = 256 * 1024
+
         /** Parses an Open-Meteo forecast response (current + daily). */
         fun parse(json: String, place: String, now: Long = System.currentTimeMillis()): WeatherNow {
             val o = JSONObject(json)

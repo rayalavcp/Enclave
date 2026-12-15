@@ -16,10 +16,12 @@ object BuiltInWidget {
     const val WORLD_CLOCK = "world_clock"
     const val NOTE = "note"
     const val FLASHLIGHT = "flashlight"
+    const val SCREEN_TIME = "screen_time"
     /** In the order they appear under the clock. */
     val all = listOf(
         WEATHER to "Weather", EVENT to "Next calendar event", ALARM to "Next alarm", BATTERY to "Battery",
         COUNTDOWN to "Countdown", WORLD_CLOCK to "World clock", NOTE to "Note", FLASHLIGHT to "Flashlight",
+        SCREEN_TIME to "Screen time today",
     )
 }
 
@@ -29,6 +31,8 @@ enum class IconSize(val label: String, val dp: Int) { SMALL("Small", 26), MEDIUM
 enum class Spacing(val label: String, val dp: Int) { COMPACT("Compact", 5), NORMAL("Normal", 9), ROOMY("Roomy", 14) }
 enum class DrawerLayout(val label: String) { LIST("List"), GRID("Grid") }
 enum class SwipeDown(val label: String) { NOTIFICATIONS("Notifications"), SEARCH("App search"), NONE("Nothing") }
+enum class DoubleTap(val label: String) { NONE("Nothing"), LOCK("Lock screen") }
+enum class SwipeRight(val label: String) { NONE("Nothing"), APP("Open an app"), DRIVE("Drive mode") }
 enum class Relock(val label: String, val ms: Long) { NOW("Right away", 0), SHORT("After 30 s", 30_000), LONG("After 5 min", 300_000) }
 
 enum class TempUnit(val label: String) { AUTO("Auto"), CELSIUS("°C"), FAHRENHEIT("°F") }
@@ -95,6 +99,15 @@ data class Settings(
     val hiddenApps: Set<String> = emptySet(),
     // Gestures & feel
     val swipeDown: SwipeDown = SwipeDown.NOTIFICATIONS,
+    val doubleTap: DoubleTap = DoubleTap.NONE,
+    val swipeRight: SwipeRight = SwipeRight.NONE,
+    /** App key opened by swipe right, when [swipeRight] is APP. */
+    val swipeRightApp: String? = null,
+    /** App key → the name the user gave it. */
+    val customLabels: Map<String, String> = emptyMap(),
+    // Search
+    val searchAutoOpen: Boolean = false,
+    val searchWeb: Boolean = true,
     val haptics: Boolean = true,
     val openAnimation: Boolean = true,
     // Work
@@ -183,6 +196,20 @@ class LauncherPrefs(context: Context) {
 
     // Gestures & feel
     fun setSwipeDown(v: SwipeDown) = update { putString(K_SWIPE_DOWN, v.name) }
+    fun setDoubleTap(v: DoubleTap) = update { putString(K_DOUBLE_TAP, v.name) }
+    fun setSwipeRight(v: SwipeRight, appKey: String? = settings.value.swipeRightApp) = update {
+        putString(K_SWIPE_RIGHT, v.name)
+        if (appKey == null) remove(K_SWIPE_RIGHT_APP) else putString(K_SWIPE_RIGHT_APP, appKey)
+    }
+    /** A blank [label] goes back to the app's own name. */
+    fun setCustomLabel(key: String, label: String?) {
+        val clean = label?.trim()?.replace(Regex("[\\t\\n\\r]"), " ")?.take(40)
+        val map = settings.value.customLabels.toMutableMap()
+        if (clean.isNullOrBlank()) map.remove(key) else map[key] = clean
+        update { putList(K_LABELS, map.map { (k, v) -> "$k\t$v" }) }
+    }
+    fun setSearchAutoOpen(on: Boolean) = update { putBoolean(K_SEARCH_AUTO, on) }
+    fun setSearchWeb(on: Boolean) = update { putBoolean(K_SEARCH_WEB, on) }
     fun setHaptics(on: Boolean) = update { putBoolean(K_HAPTICS, on) }
     fun setOpenAnimation(on: Boolean) = update { putBoolean(K_OPEN_ANIM, on) }
     fun setRelock(v: Relock) = update { putString(K_RELOCK, v.name) }
@@ -243,8 +270,6 @@ class LauncherPrefs(context: Context) {
     fun setTempUnit(u: TempUnit) = update { putString(K_TEMP_UNIT, u.name) }
     fun setWeather(w: WeatherNow) = update {
         putString(K_WEATHER, listOf(w.tempC, w.code, w.isDay, w.highC, w.lowC, w.fetchedAt, w.place).joinToString("\t"))
-        putInt(K_WEATHER_CODE, w.code)
-        putBoolean(K_WEATHER_DAY, w.isDay)
     }
     fun setCountdown(label: String, day: Long?) = update {
         putString(K_COUNTDOWN_LABEL, label)
@@ -301,6 +326,12 @@ class LauncherPrefs(context: Context) {
         private const val K_HIDDEN = "hidden_apps"
         private const val K_SWIPE_DOWN = "swipe_down"
         private const val K_HAPTICS = "haptics"
+        private const val K_DOUBLE_TAP = "double_tap"
+        private const val K_SWIPE_RIGHT = "swipe_right"
+        private const val K_SWIPE_RIGHT_APP = "swipe_right_app"
+        private const val K_LABELS = "custom_labels"
+        private const val K_SEARCH_AUTO = "search_auto_open"
+        private const val K_SEARCH_WEB = "search_web"
         private const val K_OPEN_ANIM = "open_animation"
         private const val K_RELOCK = "relock"
         private const val K_WP_SOURCE = "wallpaper_source"
@@ -320,9 +351,6 @@ class LauncherPrefs(context: Context) {
         private const val K_W_LON = "weather_lon"
         private const val K_TEMP_UNIT = "temp_unit"
         private const val K_WEATHER = "weather"
-        /** Separate copies of the code and day flag, read by the live wallpaper. */
-        const val K_WEATHER_CODE = "weather_code"
-        const val K_WEATHER_DAY = "weather_day"
         private const val K_COUNTDOWN_LABEL = "countdown_label"
         private const val K_COUNTDOWN_DAY = "countdown_day"
         private const val K_WORLD_ZONE = "world_zone"
@@ -330,8 +358,6 @@ class LauncherPrefs(context: Context) {
         private const val K_SCENE = "scene"
         private const val K_EFFECT = "effect"
 
-        /** Settings the live wallpaper depends on. */
-        val WALLPAPER_KEYS = setOf(K_SCENE, K_EFFECT, K_MODE, K_THEME, K_WEATHER_CODE, K_WEATHER_DAY)
 
         private inline fun <reified E : Enum<E>> SharedPreferences.enum(key: String, default: E): E =
             getString(key, null)?.let { s -> enumValues<E>().firstOrNull { it.name == s } } ?: default
@@ -339,7 +365,7 @@ class LauncherPrefs(context: Context) {
         private fun SharedPreferences.list(key: String) =
             getString(key, "").orEmpty().split('\n').filter { it.isNotBlank() }
 
-        /** Reads settings; also used by the live wallpaper, which has no StateFlow. */
+        /** Reads every setting from storage. */
         fun read(sp: SharedPreferences): Settings {
             val d = Settings()
             return Settings(
@@ -366,6 +392,14 @@ class LauncherPrefs(context: Context) {
                 recentApps = sp.list(K_RECENTS),
                 hiddenApps = sp.getStringSet(K_HIDDEN, null)?.toSet() ?: d.hiddenApps,
                 swipeDown = sp.enum(K_SWIPE_DOWN, d.swipeDown),
+                doubleTap = sp.enum(K_DOUBLE_TAP, d.doubleTap),
+                swipeRight = sp.enum(K_SWIPE_RIGHT, d.swipeRight),
+                swipeRightApp = sp.getString(K_SWIPE_RIGHT_APP, null),
+                customLabels = sp.list(K_LABELS).mapNotNull { line ->
+                    line.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] }
+                }.toMap(),
+                searchAutoOpen = sp.getBoolean(K_SEARCH_AUTO, d.searchAutoOpen),
+                searchWeb = sp.getBoolean(K_SEARCH_WEB, d.searchWeb),
                 haptics = sp.getBoolean(K_HAPTICS, d.haptics),
                 openAnimation = sp.getBoolean(K_OPEN_ANIM, d.openAnimation),
                 relock = sp.enum(K_RELOCK, d.relock),

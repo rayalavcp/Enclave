@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Enclave</string>
     <string name="drive_mode">Drive mode</string>
-    <string name="live_wallpaper_name">Enclave calm scenes</string>
-    <string name="live_wallpaper_description">Calm scenes that follow light and dark mode, with gentle weather.</string>
+    <string name="lock_service_label">Enclave: double-tap to lock</string>
+    <string name="lock_service_description">Lets you double-tap Enclave\'s home screen to turn the screen off. Enclave uses this only to lock the screen: it doesn\'t read the screen, see what you type, or collect any data.</string>
 </resources>

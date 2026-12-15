@@ -27,6 +27,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import io.github.rayalavcp.enclave.data.HomeStyle
 import io.github.rayalavcp.enclave.data.SwipeDown
+import io.github.rayalavcp.enclave.data.SwipeRight
+import io.github.rayalavcp.enclave.data.DoubleTap
+import io.github.rayalavcp.enclave.gestures.LockService
+import io.github.rayalavcp.enclave.search.Search
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,8 +55,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rayalavcp.enclave.data.Align
 import io.github.rayalavcp.enclave.data.AppEntry
@@ -89,13 +91,13 @@ fun HomeRoute(
     var query by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
     var searchFocus by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<AppEntry?>(null) }
 
     // Home button: close the drawer and the menu.
     LaunchedEffect(homeSignal) { drawerOpen = false; menuOpen = false; query = "" }
-    // Back after the relock timeout: leave Work.
-    LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        if (tab == Tab.WORK && !workLock.isUnlocked) tab = Tab.PERSONAL
-    }
+    // The moment Work locks again (after leaving Enclave), never show the Work list.
+    LaunchedEffect(workLock.isUnlocked) { if (!workLock.isUnlocked && tab == Tab.WORK) tab = Tab.PERSONAL }
+    val shownTab = if (tab == Tab.WORK && !workLock.isUnlocked) Tab.PERSONAL else tab
     BackHandler(enabled = drawerOpen) { drawerOpen = false; query = "" }
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -114,7 +116,10 @@ fun HomeRoute(
 
     val actions = AppActions(
         launch = { app ->
-            val go = { vm.launch(app); drawerOpen = false; query = "" }
+            val go = {
+                if (!vm.launch(app)) toast("Couldn't open ${app.label}")
+                drawerOpen = false; query = ""
+            }
             if (app.profileKind == ProfileKind.WORK) withWorkUnlocked(go) else go()
         },
         info = vm::appInfo,
@@ -130,6 +135,15 @@ fun HomeRoute(
         hasCustomIcon = { it.key in settings.customIcons },
         toggleHidden = { prefs.setHidden(it.key, it.key !in settings.hiddenApps) },
         isHidden = { it.key in settings.hiddenApps },
+        rename = { renaming = it },
+        shortcuts = vm::shortcuts,
+        openShortcut = { app, sc ->
+            val go = {
+                if (!vm.openShortcut(sc)) toast("Couldn't open that shortcut")
+                drawerOpen = false; query = ""
+            }
+            if (app.profileKind == ProfileKind.WORK) withWorkUnlocked(go) else go()
+        },
     )
 
     HomeContent(
@@ -147,6 +161,17 @@ fun HomeRoute(
             }
         },
         onNoWork = { toast("No work profile found. See Settings → Work profile.") },
+        onSwipeRight = {
+            when (settings.swipeRight) {
+                SwipeRight.APP -> settings.swipeRightApp?.let { key -> state.apps.firstOrNull { it.key == key } }
+                    ?.let(actions.launch) ?: toast("Choose the app in Settings → Gestures & feel")
+                SwipeRight.DRIVE -> onOpenDrive()
+                SwipeRight.NONE -> Unit
+            }
+        },
+        onDoubleTap = if (settings.doubleTap == DoubleTap.LOCK) ({
+            if (!LockService.lock()) toast("Turn on “Enclave: double-tap to lock” in Settings → Gestures & feel")
+        }) else null,
         widgetArea = {
             BuiltInWidgets(settings, weatherMessage, onWeatherTap = { vm.refreshWeather(force = true) }, onAllowCalendar = onAllowCalendar)
             settings.appWidgetIds.forEach { id -> AppWidgetSlot(widgets, id) }
@@ -168,11 +193,40 @@ fun HomeRoute(
         exit = slideOutVertically { it / 3 } + fadeOut(),
     ) {
         DrawerContent(
-            state = state, settings = settings, tab = tab, workUnlocked = workLock.isUnlocked,
+            state = state, settings = settings, tab = shownTab, workUnlocked = workLock.isUnlocked,
             query = query, onQueryChange = { query = it }, onSelectTab = ::selectTab,
             onSetWorkPaused = { p, paused -> if (!vm.setPaused(p, paused)) toast("Android didn't allow that just now. Try again in a moment.") },
             actions = actions, focusSearch = searchFocus,
             onClose = { drawerOpen = false; query = "" },
+            onWebSearch = { q ->
+                drawerOpen = false; query = ""
+                if (!Search.web(context, q)) toast("No browser found")
+            },
+            onStoreSearch = { q ->
+                drawerOpen = false; query = ""
+                Search.store(context, q)
+            },
+            onCopy = { text -> Search.copy(context, text); toast("Copied $text") },
+        )
+    }
+
+    renaming?.let { app ->
+        val original = vm.originalLabel(app)
+        var name by remember(app.key) { mutableStateOf(app.label) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Rename") },
+            text = {
+                OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, singleLine = true,
+                    supportingText = { if (original != null && original != name) Text("Original: $original") })
+            },
+            confirmButton = { TextButton(onClick = { prefs.setCustomLabel(app.key, name.takeIf { it != original }); renaming = null }) { Text("Save") } },
+            dismissButton = {
+                Row {
+                    if (app.key in settings.customLabels) TextButton(onClick = { prefs.setCustomLabel(app.key, null); renaming = null }) { Text("Reset") }
+                    TextButton(onClick = { renaming = null }) { Text("Cancel") }
+                }
+            },
         )
     }
 }
@@ -191,6 +245,8 @@ internal fun HomeContent(
     onLongPress: () -> Unit,
     onSwipeDown: () -> Unit = {},
     onNoWork: () -> Unit = {},
+    onSwipeRight: () -> Unit = {},
+    onDoubleTap: (() -> Unit)? = null,
     widgetArea: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -202,6 +258,9 @@ internal fun HomeContent(
     val threshold = with(LocalDensity.current) { 80.dp.toPx() }
     val openDrawer by rememberUpdatedState(onOpenDrawer)
     val swipeDown by rememberUpdatedState(onSwipeDown)
+    val swipeRight by rememberUpdatedState(onSwipeRight)
+    val openWork by rememberUpdatedState(onOpenWork)
+    val noWork by rememberUpdatedState(onNoWork)
     val gestures = Modifier.pointerInput(hasWork) {
         var dx = 0f
         var dy = 0f
@@ -211,7 +270,8 @@ internal fun HomeContent(
                 when {
                     -dy > threshold && -dy > kotlin.math.abs(dx) -> openDrawer()
                     dy > threshold && dy > kotlin.math.abs(dx) -> swipeDown()
-                    -dx > threshold && -dx > kotlin.math.abs(dy) -> if (hasWork) onOpenWork() else onNoWork()
+                    -dx > threshold && -dx > kotlin.math.abs(dy) -> if (hasWork) openWork() else noWork()
+                    dx > threshold && dx > kotlin.math.abs(dy) -> swipeRight()
                 }
             },
         ) { _, drag -> dx += drag.x; dy += drag.y }
@@ -233,7 +293,10 @@ internal fun HomeContent(
         }
     }
     // Long-press anywhere empty → the menu with settings, wallpaper, widgets, drive mode.
-    val longPress = Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }
+    // Double-tap (if turned on) → lock the screen.
+    val longPress = Modifier.pointerInput(onDoubleTap != null) {
+        detectTapGestures(onLongPress = { onLongPress() }, onDoubleTap = onDoubleTap?.let { f -> { f() } })
+    }
 
     Column(
         Modifier.fillMaxSize().then(gestures).then(longPress).nestedScroll(overscroll).systemBarsPadding().padding(horizontal = 24.dp)

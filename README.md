@@ -17,7 +17,11 @@ A minimal Android home-screen launcher (Kotlin + Jetpack Compose) with:
 - **Wallpaper drawn by Enclave**: calm scenes with moving weather, your own photo, or the phone's wallpaper; dim slider; optionally copy it to the lock screen
 - **App list styles**: list, wheel (the middle app zooms in) or grid; icon size and spacing; press and haptic feedback; apps zoom open from their icon
 - **App drawer**: list or grid, A–Z scrubber with magnifying letters, recent apps, hidden apps
-- **Gestures**: swipe down for notifications or search; work profile page shows what Enclave detects
+- **Gestures**: swipe down (notifications / search), swipe right (an app you choose / drive mode), double-tap to lock (via a minimal accessibility service you turn on yourself)
+- **Smart search**: best matches first, first-letter matching ("gm" → Google Maps), accents ignored, a built-in calculator, web and Play Store search, optional auto-open
+- **App long-press**: the app's own shortcuts, rename, hide, custom icon, home / quick bar / drive mode
+- **Screen time widget** (needs Usage access) and a work profile page that shows what Enclave detects
+- **Privacy**: no backups or device transfer of Enclave's data; weather uses a rounded location; no analytics
 - **Widgets**: minimal weather, next calendar event, countdown, world clock, battery, next alarm, flashlight and note — plus Android widgets from other apps
 - **Weather**: pick a city or use approximate location; °C/°F; the wallpaper's "Match weather" effect follows it. Weather data by [Open-Meteo.com](https://open-meteo.com/) (free, no account)
 - **Permissions**: internet (weather only); approximate location and calendar are optional and asked for only when you turn those features on

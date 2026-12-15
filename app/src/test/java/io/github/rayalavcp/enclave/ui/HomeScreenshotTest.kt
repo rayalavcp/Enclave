@@ -184,4 +184,22 @@ class HomeScreenshotTest {
     @Test fun settings_wallpaper_dark() = paparazzi.snapshot { SettingsAt(settings("slate", Mode.DARK, "sea", Effect.RAIN).copy(wallpaperDim = 0.2f), SettingsPage.WALLPAPER, dark = true) }
     @Test fun settings_home_light() = paparazzi.snapshot { SettingsAt(settings("slate", Mode.LIGHT, "sea").copy(homeStyle = HomeStyle.WHEEL), SettingsPage.HOME, dark = false) }
     @Test fun settings_work_dark() = paparazzi.snapshot { SettingsAt(settings("slate", Mode.DARK, "sea"), SettingsPage.WORK, dark = true) }
+
+    @Test fun drawer_search_calc_dark() = paparazzi.snapshot {
+        val s = settings("slate", Mode.DARK, "sea")
+        Themed(s) {
+            DrawerContent(state, s, Tab.PERSONAL, workUnlocked = false, query = "12*8", onQueryChange = {},
+                onSelectTab = {}, onSetWorkPaused = { _, _ -> }, actions = AppActions(), onClose = {})
+        }
+    }
+    @Test fun drawer_search_apps_light() = paparazzi.snapshot {
+        val s = settings("sage", Mode.LIGHT, "forest")
+        Themed(s) {
+            DrawerContent(state, s, Tab.PERSONAL, workUnlocked = false, query = "ma", onQueryChange = {},
+                onSelectTab = {}, onSetWorkPaused = { _, _ -> }, actions = AppActions(), onClose = {})
+        }
+    }
+    @Test fun settings_gestures_dark() = paparazzi.snapshot {
+        SettingsAt(settings("slate", Mode.DARK, "sea").copy(doubleTap = DoubleTap.LOCK, swipeRight = SwipeRight.APP), SettingsPage.GESTURES, dark = true)
+    }
 }

@@ -42,24 +42,30 @@ class IconPack private constructor(
         }
 
         @SuppressLint("DiscouragedApi")
+        /** Big packs have ~10,000 entries; anything far beyond that is not a real pack. */
+        private const val MAX_ITEMS = 50_000
+
+        @SuppressLint("DiscouragedApi") // an icon pack is another app: its resources can only be found by name
         fun load(context: Context, pkg: String): IconPack? = runCatching {
             val res = context.packageManager.getResourcesForApplication(pkg)
             val xmlId = res.getIdentifier("appfilter", "xml", pkg)
+            val stream = if (xmlId == 0) res.assets.open("appfilter.xml") else null
             val parser: XmlPullParser = if (xmlId != 0) {
                 res.getXml(xmlId)
             } else {
-                XmlPullParserFactory.newInstance().newPullParser().apply {
-                    setInput(res.assets.open("appfilter.xml"), "UTF-8")
-                }
+                XmlPullParserFactory.newInstance().newPullParser().apply { setInput(stream, "UTF-8") }
             }
             val map = HashMap<String, String>()
-            while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            try { while (parser.next() != XmlPullParser.END_DOCUMENT && map.size < MAX_ITEMS) {
                 if (parser.eventType != XmlPullParser.START_TAG || parser.name != "item") continue
                 val comp = parser.getAttributeValue(null, "component") ?: continue
                 val drawable = parser.getAttributeValue(null, "drawable") ?: continue
                 // "ComponentInfo{com.app/com.app.Main}" → "com.app/com.app.Main"
                 val flat = comp.removePrefix("ComponentInfo{").removeSuffix("}")
                 ComponentName.unflattenFromString(flat)?.let { map[it.flattenToString()] = drawable }
+            } } finally {
+                (parser as? android.content.res.XmlResourceParser)?.close()
+                stream?.close()
             }
             IconPack(res, pkg, map)
         }.getOrNull()

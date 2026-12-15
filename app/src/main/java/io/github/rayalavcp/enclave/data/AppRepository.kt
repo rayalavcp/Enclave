@@ -3,6 +3,7 @@ package io.github.rayalavcp.enclave.data
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
 import android.os.Build
 import android.os.Process
 import android.os.UserHandle
@@ -59,6 +60,26 @@ class AppRepository(private val context: Context) {
                 ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ?.let { context.startActivity(it, options) }
         }
+    }
+
+    /**
+     * The app's shortcuts (like "New message" or "Navigate home"), as shown in its
+     * long-press menu. Android only gives these to the default home app.
+     */
+    fun shortcuts(app: AppEntry): List<ShortcutInfo> = runCatching {
+        if (!launcherApps.hasShortcutHostPermission()) return emptyList()
+        val q = LauncherApps.ShortcutQuery()
+            .setPackage(app.component.packageName)
+            .setActivity(app.component)
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
+        launcherApps.getShortcuts(q, app.user).orEmpty()
+            .filter { it.isEnabled }
+            .sortedWith(compareBy<ShortcutInfo>({ !it.isDeclaredInManifest }, { it.rank }))
+            .take(4)
+    }.getOrDefault(emptyList())
+
+    fun startShortcut(s: ShortcutInfo) {
+        launcherApps.startShortcut(s, null, null)
     }
 
     fun openAppInfo(app: AppEntry) {
