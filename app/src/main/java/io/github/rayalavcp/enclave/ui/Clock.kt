@@ -3,11 +3,12 @@ package io.github.rayalavcp.enclave.ui
 import android.content.Intent
 import android.provider.AlarmClock
 import android.text.format.DateFormat
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import io.github.rayalavcp.enclave.ui.theme.LocalPalette
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -17,7 +18,8 @@ import java.util.Date
 
 /** Time and date. Tap the time to open the alarm clock app. */
 @Composable
-fun Clock(modifier: Modifier = Modifier) {
+@OptIn(ExperimentalFoundationApi::class)
+fun Clock(modifier: Modifier = Modifier, onLongClick: () -> Unit = {}) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -35,14 +37,17 @@ fun Clock(modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(
             time,
-            color = Color.White,
+            color = LocalPalette.current.text,
             fontSize = 56.sp,
             fontWeight = FontWeight.Light,
-            modifier = Modifier.clickable {
-                val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(intent) }
-            },
+            modifier = Modifier.combinedClickable(
+                onClick = {
+                    val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(intent) }
+                },
+                onLongClick = onLongClick,
+            ),
         )
-        Text(day, color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
+        Text(day, color = LocalPalette.current.dim, fontSize = 16.sp)
     }
 }

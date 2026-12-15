@@ -1,6 +1,10 @@
 package io.github.rayalavcp.enclave.data
 
 import android.content.Context
+import android.content.Intent
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import android.content.pm.LauncherApps
 import android.os.Build
 import android.os.Process
@@ -29,10 +33,20 @@ class AppRepository(context: Context) {
                     component = info.componentName,
                     user = profile.user,
                     profileKind = profile.kind,
+                    userSerial = userManager.getSerialNumberForUser(profile.user),
                 )
             }
         }
         .sortedBy { it.label.lowercase() }
+
+    /** The app's icon, with the work badge for work apps. */
+    fun icon(app: AppEntry, sizePx: Int): ImageBitmap? = runCatching {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(app.component)
+        launcherApps.resolveActivity(intent, app.user)
+            ?.getBadgedIcon(0)
+            ?.toBitmap(sizePx, sizePx)
+            ?.asImageBitmap()
+    }.getOrNull()
 
     fun launch(app: AppEntry) {
         launcherApps.startMainActivity(app.component, app.user, null, null)
