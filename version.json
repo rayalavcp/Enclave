@@ -1,0 +1,8 @@
+{
+  "versionCode": 15,
+  "versionName": "0.2.15",
+  "commit": "6ef7878",
+  "sha256": "369a31bfea088e87a494a61101b24c47190dfd4a38a1f61c70ba623e91cb02bb",
+  "size": 25718260,
+  "notes": "Adds in-app updates: Settings \u2192 About & updates shows your version and installs new versions from GitHub."
+}
