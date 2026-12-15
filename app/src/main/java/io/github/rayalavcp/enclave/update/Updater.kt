@@ -19,7 +19,9 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** A build published on GitHub (the "apk" branch's version.json). */
-data class Release(val versionCode: Int, val versionName: String, val commit: String, val sha256: String, val size: Long, val notes: String)
+data class Release(val versionCode: Int, val versionName: String, val commit: String, val sha256: String, val size: Long, val notes: String,
+                   /** File name on the apk branch. Each version has its own, so a cached old file can't be mixed up with new version.json. */
+                   val apk: String = "Enclave.apk")
 
 sealed interface UpdateState {
     data object Idle : UpdateState
@@ -30,7 +32,10 @@ sealed interface UpdateState {
     data class NeedsPermission(val release: Release) : UpdateState
     data class Downloading(val release: Release, val percent: Int) : UpdateState
     data object Installing : UpdateState
-    data class Failed(val message: String) : UpdateState
+    /** Android wants the user to confirm; [opened] once its screen has been shown. */
+    data class Confirm(val intent: Intent, val opened: Boolean = false) : UpdateState
+    /** [canRetryWithInstaller]: the verified file is still here and can go to Android's installer app instead. */
+    data class Failed(val message: String, val canRetryWithInstaller: Boolean = false) : UpdateState
 }
 
 /**
@@ -46,6 +51,8 @@ object Updater {
     const val CURRENT_CODE = BuildConfig.VERSION_CODE
     private const val MAX_JSON = 16 * 1024
     private const val MAX_APK = 150L * 1024 * 1024
+    private const val UPDATES_DIR = "updates"
+    private const val APK_FILE = "Enclave.apk"
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -55,6 +62,7 @@ object Updater {
     /** Looks for a newer build. Never throws; the result is in [state]. */
     suspend fun check(context: Context): UpdateState = withContext(Dispatchers.IO) {
         _state.value = UpdateState.Checking
+        File(context.cacheDir, UPDATES_DIR).listFiles()?.forEach { it.delete() } // leftovers from an earlier update
         val result = runCatching {
             val release = parse(fetchText(BuildConfig.UPDATE_BASE + "version.json"))
             when {
@@ -70,19 +78,39 @@ object Updater {
     /** Downloads, verifies and installs [release]. */
     suspend fun install(context: Context, release: Release) = withContext(Dispatchers.IO) {
         if (!context.packageManager.canRequestPackageInstalls()) { _state.value = UpdateState.NeedsPermission(release); return@withContext }
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val dir = File(context.cacheDir, UPDATES_DIR).apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val apk = File(dir, "Enclave.apk")
+        val apk = File(dir, APK_FILE)
         try {
             _state.value = UpdateState.Downloading(release, 0)
-            download(BuildConfig.UPDATE_BASE + "Enclave.apk", apk, release)
+            download(BuildConfig.UPDATE_BASE + release.apk, apk, release)
             verify(context, apk, release)
-            _state.value = UpdateState.Installing
-            commit(context, apk)
         } catch (e: Exception) {
             apk.delete()
             _state.value = UpdateState.Failed(e.message ?: "The update failed")
+            return@withContext
         }
+        _state.value = UpdateState.Installing
+        try {
+            commit(context, apk)
+        } catch (e: Exception) {
+            // Some phones refuse installer sessions; Android's installer app is the fallback.
+            if (!installWithInstallerApp(context)) {
+                _state.value = UpdateState.Failed(e.message ?: "Android refused the update", canRetryWithInstaller = true)
+            }
+        }
+    }
+
+    /** Hands the downloaded, verified update to Android's installer app. False if there's none. */
+    fun installWithInstallerApp(context: Context): Boolean {
+        val apk = File(File(context.cacheDir, UPDATES_DIR), APK_FILE)
+        if (!apk.exists()) { _state.value = UpdateState.Failed("Download the update again"); return false }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".updates", apk)
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(view) }
+            .onSuccess { _state.value = UpdateState.Installing }
+            .isSuccess
     }
 
     // ── Network ───────────────────────────────────────────────
@@ -185,7 +213,7 @@ object Updater {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
             session.commit(PendingIntent.getBroadcast(context, id, intent, flags).intentSender)
         }
-        apk.delete()
+        // The file stays until the next check, in case the installer app is needed instead.
     }
 
     fun parse(json: String): Release {
@@ -199,6 +227,9 @@ object Updater {
             sha256 = sha,
             size = o.getLong("size"),
             notes = o.optString("notes").take(500),
+            apk = o.optString("apk", "Enclave.apk").also {
+                require(Regex("[A-Za-z0-9._-]{1,64}\\.apk").matches(it) && ".." !in it) { "Bad file name" }
+            },
         )
     }
 }

@@ -71,6 +71,8 @@ interface SettingsActions {
     fun installUpdate(release: Release) {}
     /** Opens Android's "Install unknown apps" switch for Enclave. */
     fun allowInstalls() {}
+    fun confirmInstall(intent: android.content.Intent) {}
+    fun installWithInstallerApp() {}
     fun openOnGitHub() {}
     fun addAppWidget()
     fun removeAppWidget(id: Int)
@@ -619,9 +621,16 @@ private fun UpdatesPage(settings: Settings, state: UpdateState, actions: Setting
             UpdateState.Installing -> {
                 Text("Installing…", fontSize = 17.sp)
             }
+            is UpdateState.Confirm -> {
+                Text("Waiting for confirmation", fontSize = 17.sp)
+                Button(onClick = { actions.confirmInstall(state.intent) }, modifier = Modifier.padding(top = 4.dp)) { Text("Confirm install") }
+            }
             is UpdateState.Failed -> {
                 Text(state.message, fontSize = 16.sp)
-                OutlinedButton(onClick = actions::checkForUpdates, modifier = Modifier.padding(top = 4.dp)) { Text("Try again") }
+                if (state.canRetryWithInstaller) {
+                    Button(onClick = actions::installWithInstallerApp, modifier = Modifier.padding(top = 4.dp)) { Text("Install with Android installer") }
+                }
+                OutlinedButton(onClick = actions::checkForUpdates, modifier = Modifier.padding(top = 4.dp)) { Text("Check again") }
             }
         }
         Spacer(Modifier.height(6.dp))

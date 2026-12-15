@@ -36,6 +36,9 @@ import kotlinx.coroutines.withContext
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.rayalavcp.enclave.update.UpdateState
 import io.github.rayalavcp.enclave.data.AppEntry
 import io.github.rayalavcp.enclave.data.LauncherPrefs
 import io.github.rayalavcp.enclave.data.ProfileKind
@@ -114,6 +117,12 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge(statusBarStyle = clear, navigationBarStyle = clear)
         window.isNavigationBarContrastEnforced = false
         LaunchOrigin.attach(window.decorView)
+        // Show Android's "update Enclave?" screen from here: a visible activity is allowed to open it.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                Updater.state.collect { st -> if (st is UpdateState.Confirm && !st.opened) openInstallConfirm(st.intent) }
+            }
+        }
         workLock = WorkLock(this)
         widgets = AppWidgetController(this, vm.prefs)
         customIcons = CustomIcons(this, vm.prefs) { vm.icons.clear() }
@@ -234,6 +243,8 @@ class MainActivity : FragmentActivity() {
         override fun pickWallpaperPhoto() = photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         override fun checkForUpdates() = vm.checkForUpdates(manual = true)
         override fun installUpdate(release: Release) = vm.installUpdate(release)
+        override fun confirmInstall(intent: Intent) = openInstallConfirm(intent)
+        override fun installWithInstallerApp() { Updater.installWithInstallerApp(this@MainActivity) }
         override fun allowInstalls() {
             runCatching { startActivity(Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
                 .onFailure { toast("Allow Enclave under Settings → Apps → Special access → Install unknown apps") }
@@ -298,6 +309,12 @@ class MainActivity : FragmentActivity() {
         workLock.onLauncherStarted() // before super: the screens must see Work as locked straight away
         super.onStart()
         widgets.startListening()
+    }
+
+    private fun openInstallConfirm(intent: Intent) {
+        runCatching { startActivity(intent) }
+            .onSuccess { Updater.report(UpdateState.Confirm(intent, opened = true)) }
+            .onFailure { Updater.report(UpdateState.Failed("Couldn't open the install screen", canRetryWithInstaller = true)) }
     }
 
     override fun onResume() {

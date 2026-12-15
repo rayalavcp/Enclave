@@ -179,7 +179,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val s = settings.value
         val due = System.currentTimeMillis() - s.lastUpdateCheck > 24 * 60 * 60_000L
         if (!manual && (!s.autoCheckUpdates || !due)) return
-        if (Updater.state.value is UpdateState.Downloading || Updater.state.value is UpdateState.Installing) return
+        Updater.state.value.let { if (it is UpdateState.Downloading || it is UpdateState.Installing || it is UpdateState.Confirm) return }
         viewModelScope.launch {
             val r = Updater.check(getApplication())
             if (r !is UpdateState.Failed) prefs.updateChecked()

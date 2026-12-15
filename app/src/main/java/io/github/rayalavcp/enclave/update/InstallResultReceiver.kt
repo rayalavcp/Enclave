@@ -15,14 +15,19 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                               else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                if (confirm == null) { Updater.report(UpdateState.Failed("Android didn't show the install screen")); return }
-                runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    .onFailure { Updater.report(UpdateState.Failed("Couldn't open the install screen")) }
+                if (confirm == null) {
+                    Updater.report(UpdateState.Failed("Android didn't show the install screen", canRetryWithInstaller = true)); return
+                }
+                // Opened by the activity: Android blocks screens started from a receiver in the background.
+                Updater.report(UpdateState.Confirm(confirm))
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.report(UpdateState.Idle) // Android restarts Enclave on the new version
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.report(UpdateState.Failed("Update cancelled"))
-            else -> Updater.report(UpdateState.Failed(
-                intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.take(200) ?: "Android couldn't install the update"))
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.report(UpdateState.Failed("Update cancelled", canRetryWithInstaller = true))
+            else -> {
+                val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+                val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.take(200)
+                Updater.report(UpdateState.Failed("Install failed ($status)" + (detail?.let { ": $it" } ?: ""), canRetryWithInstaller = true))
+            }
         }
     }
 }

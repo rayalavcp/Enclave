@@ -14,10 +14,13 @@ apk=app/build/outputs/apk/debug/app-debug.apk
 code=$(git rev-list --count HEAD)
 commit=$(git rev-parse --short=7 HEAD)
 cp "$apk" "$dest/Enclave.apk"
+# A file per version, so a cached old file can never be paired with a new version.json. Keep the last 3.
+cp "$apk" "$dest/Enclave-$code.apk"
+ls "$dest"/Enclave-*.apk | sort -t- -k2 -n | head -n -3 | xargs -r rm -f
 python3 - "$dest/version.json" "$code" "$commit" "$(sha256sum "$apk" | cut -d' ' -f1)" "$(stat -c%s "$apk")" "$notes" <<'PY'
 import json, sys
 out, code, commit, sha, size, notes = sys.argv[1:]
 json.dump({"versionCode": int(code), "versionName": f"0.2.{code}", "commit": commit,
-           "sha256": sha, "size": int(size), "notes": notes}, open(out, "w"), indent=2)
+           "sha256": sha, "size": int(size), "notes": notes, "apk": f"Enclave-{code}.apk"}, open(out, "w"), indent=2)
 PY
 echo "Wrote $dest/Enclave.apk and version.json (0.2.$code, $commit)"
