@@ -31,6 +31,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import android.content.pm.ShortcutInfo
+import io.github.rayalavcp.enclave.update.Release
+import io.github.rayalavcp.enclave.update.UpdateState
+import io.github.rayalavcp.enclave.update.Updater
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -125,6 +128,22 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun shortcuts(app: AppEntry): List<ShortcutInfo> = repo.shortcuts(app)
 
     fun openShortcut(s: ShortcutInfo): Boolean = runCatching { repo.startShortcut(s) }.isSuccess
+
+    /** Checks GitHub for a newer Enclave: always if [manual], otherwise at most once a day (if turned on). */
+    fun checkForUpdates(manual: Boolean = false) {
+        val s = settings.value
+        val due = System.currentTimeMillis() - s.lastUpdateCheck > 24 * 60 * 60_000L
+        if (!manual && (!s.autoCheckUpdates || !due)) return
+        if (Updater.state.value is UpdateState.Downloading || Updater.state.value is UpdateState.Installing) return
+        viewModelScope.launch {
+            val r = Updater.check(getApplication())
+            if (r !is UpdateState.Failed) prefs.updateChecked()
+        }
+    }
+
+    fun installUpdate(release: Release) {
+        viewModelScope.launch { Updater.install(getApplication(), release) }
+    }
 
     fun describeProfiles(): List<String> = runCatching { repo.describeProfiles() }.getOrDefault(emptyList())
     fun appInfo(app: AppEntry) { runCatching { repo.openAppInfo(app) } }

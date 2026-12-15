@@ -125,13 +125,24 @@ class HomeScreenshotTest {
     }
 
     @Composable
-    private fun SettingsAt(s: Settings, page: SettingsPage, dark: Boolean, isDefault: Boolean = true) = Themed(s) {
+    private fun SettingsAt(s: Settings, page: SettingsPage, dark: Boolean, isDefault: Boolean = true,
+        update: io.github.rayalavcp.enclave.update.UpdateState = io.github.rayalavcp.enclave.update.UpdateState.Idle) = Themed(s) {
         SettingsScreen(s, dark = dark, hostedWidgets = emptyList(), isDefaultHome = isDefault, initialPage = page,
             iconPacks = emptyList(),
             phoneSettings = listOf(PhoneSetting("All settings", ""), PhoneSetting("Wi-Fi", ""), PhoneSetting("Bluetooth", ""),
                 PhoneSetting("Display", ""), PhoneSetting("Default home app", "")),
             workReport = listOf("Personal · on · 64 apps · FULL_SECONDARY", "Work · on · 9 apps · MANAGED"),
-            actions = fakeActions)
+            updateState = update, actions = fakeActions)
+    }
+
+    private val newRelease = io.github.rayalavcp.enclave.update.Release(999, "0.2.999", "abc1234", "0".repeat(64), 25_000_000, "Adds in-app updates.")
+    @Test fun settings_updates_available() = paparazzi.snapshot {
+        SettingsAt(settings("slate", Mode.DARK, "sea").copy(lastUpdateCheck = 1_765_800_000_000), SettingsPage.UPDATES, dark = true,
+            update = io.github.rayalavcp.enclave.update.UpdateState.Available(newRelease))
+    }
+    @Test fun settings_main_update_banner() = paparazzi.snapshot {
+        SettingsAt(settings("slate", Mode.LIGHT, "sea"), SettingsPage.MAIN, dark = false,
+            update = io.github.rayalavcp.enclave.update.UpdateState.Available(newRelease))
     }
 
     @Test fun settings_main_light() = paparazzi.snapshot {

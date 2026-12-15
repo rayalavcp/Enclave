@@ -5,6 +5,13 @@ plugins {
     id("app.cash.paparazzi")
 }
 
+// Version from git: every commit on main bumps it, so each published build is newer than the last.
+fun git(vararg args: String): String? = runCatching {
+    providers.exec { commandLine("git", *args); isIgnoreExitValue = true }.standardOutput.asText.get().trim().ifEmpty { null }
+}.getOrNull()
+val commitCount = git("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
+val commitHash = git("rev-parse", "--short=7", "HEAD") ?: "unknown"
+
 android {
     namespace = "io.github.rayalavcp.enclave"
     compileSdk = 35
@@ -13,8 +20,11 @@ android {
         applicationId = "io.github.rayalavcp.enclave"
         minSdk = 29          // Android 10: default launcher may toggle work-profile quiet mode
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = commitCount
+        versionName = "0.2.$commitCount"
+        buildConfigField("String", "GIT_COMMIT", "\"$commitHash\"")
+        // Where in-app updates come from (the "apk" branch of the GitHub repo).
+        buildConfigField("String", "UPDATE_BASE", "\"https://raw.githubusercontent.com/rayalavcp/Enclave/apk/\"")
     }
 
     buildTypes {

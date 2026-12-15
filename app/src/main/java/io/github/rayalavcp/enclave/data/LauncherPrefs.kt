@@ -108,6 +108,9 @@ data class Settings(
     // Search
     val searchAutoOpen: Boolean = false,
     val searchWeb: Boolean = true,
+    // Updates
+    val autoCheckUpdates: Boolean = true,
+    val lastUpdateCheck: Long = 0,
     val haptics: Boolean = true,
     val openAnimation: Boolean = true,
     // Work
@@ -210,6 +213,8 @@ class LauncherPrefs(context: Context) {
     }
     fun setSearchAutoOpen(on: Boolean) = update { putBoolean(K_SEARCH_AUTO, on) }
     fun setSearchWeb(on: Boolean) = update { putBoolean(K_SEARCH_WEB, on) }
+    fun setAutoCheckUpdates(on: Boolean) = update { putBoolean(K_AUTO_UPDATES, on) }
+    fun updateChecked(at: Long = System.currentTimeMillis()) = update { putLong(K_LAST_UPDATE_CHECK, at) }
     fun setHaptics(on: Boolean) = update { putBoolean(K_HAPTICS, on) }
     fun setOpenAnimation(on: Boolean) = update { putBoolean(K_OPEN_ANIM, on) }
     fun setRelock(v: Relock) = update { putString(K_RELOCK, v.name) }
@@ -332,6 +337,8 @@ class LauncherPrefs(context: Context) {
         private const val K_LABELS = "custom_labels"
         private const val K_SEARCH_AUTO = "search_auto_open"
         private const val K_SEARCH_WEB = "search_web"
+        private const val K_AUTO_UPDATES = "auto_check_updates"
+        private const val K_LAST_UPDATE_CHECK = "last_update_check"
         private const val K_OPEN_ANIM = "open_animation"
         private const val K_RELOCK = "relock"
         private const val K_WP_SOURCE = "wallpaper_source"
@@ -400,6 +407,8 @@ class LauncherPrefs(context: Context) {
                 }.toMap(),
                 searchAutoOpen = sp.getBoolean(K_SEARCH_AUTO, d.searchAutoOpen),
                 searchWeb = sp.getBoolean(K_SEARCH_WEB, d.searchWeb),
+                autoCheckUpdates = sp.getBoolean(K_AUTO_UPDATES, d.autoCheckUpdates),
+                lastUpdateCheck = sp.getLong(K_LAST_UPDATE_CHECK, d.lastUpdateCheck),
                 haptics = sp.getBoolean(K_HAPTICS, d.haptics),
                 openAnimation = sp.getBoolean(K_OPEN_ANIM, d.openAnimation),
                 relock = sp.enum(K_RELOCK, d.relock),

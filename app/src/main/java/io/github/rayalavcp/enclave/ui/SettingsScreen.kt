@@ -47,6 +47,10 @@ import io.github.rayalavcp.enclave.ui.theme.Themes
 import io.github.rayalavcp.enclave.wallpaper.CalmWallpapers
 import io.github.rayalavcp.enclave.wallpaper.WeatherEffects
 import io.github.rayalavcp.enclave.widgets.zoneCity
+import io.github.rayalavcp.enclave.update.Release
+import io.github.rayalavcp.enclave.update.UpdateState
+import io.github.rayalavcp.enclave.update.Updater
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 
 /** One hosted Android widget, as listed in Settings. */
 data class HostedWidget(val id: Int, val label: String)
@@ -62,6 +66,11 @@ interface SettingsActions {
     fun pickWallpaperPhoto() {}
     fun setWorkPaused(paused: Boolean) {}
     fun openAccessibilitySettings() {}
+    fun checkForUpdates() {}
+    fun installUpdate(release: Release) {}
+    /** Opens Android's "Install unknown apps" switch for Enclave. */
+    fun allowInstalls() {}
+    fun openOnGitHub() {}
     fun addAppWidget()
     fun removeAppWidget(id: Int)
     fun openPhoneSetting(action: String)
@@ -83,7 +92,7 @@ interface SettingsActions {
 enum class SettingsPage(val title: String) {
     MAIN("Settings"), APPEARANCE("Appearance"), WALLPAPER("Wallpaper"), HOME("Home screen"), DRAWER("App drawer"),
     ICONS("Icons"), WIDGETS("Widgets"), GESTURES("Gestures & feel"), WORK("Work profile"), DRIVE("Drive mode"),
-    PHONE("Phone settings"), TIPS("Tips"),
+    PHONE("Phone settings"), TIPS("Tips"), UPDATES("About & updates"),
 }
 
 /**
@@ -105,6 +114,7 @@ fun SettingsScreen(
     iconPacks: List<IconPackInfo>,
     appLabels: Map<String, String> = emptyMap(),
     lockServiceOn: Boolean = false,
+    updateState: UpdateState = UpdateState.Idle,
     phoneSettings: List<PhoneSetting>,
     actions: SettingsActions,
 ) {
@@ -131,7 +141,7 @@ fun SettingsScreen(
             }
         }
         when (page) {
-            SettingsPage.MAIN -> item { MainPage(settings, iconPacks, isDefaultHome, workReport, actions) { page = it } }
+            SettingsPage.MAIN -> item { MainPage(settings, iconPacks, isDefaultHome, workReport, updateState, actions) { page = it } }
             SettingsPage.APPEARANCE -> item { AppearancePage(settings, dark, actions.prefs) }
             SettingsPage.WALLPAPER -> item { WallpaperPage(settings, dark, actions) }
             SettingsPage.HOME -> item { HomePage(settings, actions.prefs) }
@@ -143,6 +153,7 @@ fun SettingsScreen(
             SettingsPage.DRIVE -> item { DrivePage(settings, actions) }
             SettingsPage.PHONE -> item { PhonePage(phoneSettings, actions) }
             SettingsPage.TIPS -> item { TipsPage() }
+            SettingsPage.UPDATES -> item { UpdatesPage(settings, updateState, actions) }
         }
         item { Spacer(Modifier.height(40.dp)) }
     }
@@ -151,13 +162,21 @@ fun SettingsScreen(
 // ── Main list ─────────────────────────────────────────────────
 
 @Composable
-private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaultHome: Boolean, workReport: List<String>, actions: SettingsActions, open: (SettingsPage) -> Unit) {
+private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaultHome: Boolean, workReport: List<String>, updateState: UpdateState, actions: SettingsActions, open: (SettingsPage) -> Unit) {
     val palette = LocalPalette.current
     if (!isDefaultHome) {
         Group {
             Text("Enclave isn't your home app yet", fontSize = 17.sp, modifier = Modifier.padding(top = 6.dp))
             Hint("Make it the default so the Home button brings you here.")
             Button(onClick = actions::requestDefaultHome, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) { Text("Set as default") }
+        }
+    }
+    val newer = when (updateState) { is UpdateState.Available -> updateState.release; is UpdateState.NeedsPermission -> updateState.release; else -> null }
+    if (newer != null) {
+        Group {
+            Text("Update available: ${newer.versionName}", fontSize = 17.sp, modifier = Modifier.padding(top = 6.dp))
+            Hint("You have ${Updater.CURRENT_VERSION}.")
+            Button(onClick = { open(SettingsPage.UPDATES) }, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) { Text("See update") }
         }
     }
     val iconLabel = IconPackId.builtIn.firstOrNull { it.first == settings.iconPack }?.second
@@ -199,8 +218,11 @@ private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaul
         NavRow(Icons.Outlined.Info, Color(0xFF7C8CF0), "Tips", "Swipes, long-presses and what Android allows") { open(SettingsPage.TIPS) }
         RowDivider()
         NavRow(Icons.Outlined.Refresh, Color(0xFF4FA3C7), "Run setup again", null) { actions.runSetup() }
+        RowDivider()
+        NavRow(Icons.Outlined.KeyboardArrowDown, Color(0xFF5BB08A), "About & updates",
+            "Version ${Updater.CURRENT_VERSION}" + if (newer != null) " · update available" else "") { open(SettingsPage.UPDATES) }
     }
-    Text("Enclave ${io.github.rayalavcp.enclave.BuildConfig.VERSION_NAME}", color = palette.faint, fontSize = 12.sp,
+    Text("Enclave ${Updater.CURRENT_VERSION} (${io.github.rayalavcp.enclave.BuildConfig.GIT_COMMIT})", color = palette.faint, fontSize = 12.sp,
         modifier = Modifier.fillMaxWidth().padding(top = 16.dp), textAlign = TextAlign.Center)
 }
 
@@ -587,6 +609,67 @@ private fun PhonePage(phoneSettings: List<PhoneSetting>, actions: SettingsAction
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = LocalPalette.current.faint)
             }
         }
+    }
+}
+
+@Composable
+private fun UpdatesPage(settings: Settings, state: UpdateState, actions: SettingsActions) {
+    Group {
+        Label("Enclave ${Updater.CURRENT_VERSION}")
+        Hint("Build ${io.github.rayalavcp.enclave.BuildConfig.GIT_COMMIT} · version code ${Updater.CURRENT_CODE}")
+        if (settings.lastUpdateCheck > 0) {
+            val at = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                .format(java.util.Date(settings.lastUpdateCheck))
+            Hint("Last checked: $at")
+        }
+    }
+    Group {
+        Spacer(Modifier.height(6.dp))
+        when (state) {
+            UpdateState.Idle -> Button(onClick = actions::checkForUpdates) { Text("Check for updates") }
+            UpdateState.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text("Checking GitHub…", modifier = Modifier.padding(start = 12.dp))
+            }
+            is UpdateState.UpToDate -> {
+                Text("You're up to date", fontSize = 17.sp)
+                state.latest?.let { Hint("Newest on GitHub: ${it.versionName} (${it.commit})") }
+                OutlinedButton(onClick = actions::checkForUpdates, modifier = Modifier.padding(top = 4.dp)) { Text("Check again") }
+            }
+            is UpdateState.Available -> {
+                Text("${state.release.versionName} is available", fontSize = 17.sp)
+                if (state.release.notes.isNotBlank()) Hint(state.release.notes)
+                Hint("${state.release.size / (1024 * 1024)} MB · build ${state.release.commit}")
+                Button(onClick = { actions.installUpdate(state.release) }, modifier = Modifier.padding(top = 4.dp)) { Text("Download and install") }
+            }
+            is UpdateState.NeedsPermission -> {
+                Text("${state.release.versionName} is available", fontSize = 17.sp)
+                Hint("To update itself, Enclave needs Android's permission to install apps. Turn on “Allow from this source”, come back, and tap Check again.")
+                Button(onClick = actions::allowInstalls, modifier = Modifier.padding(top = 4.dp)) { Text("Allow updates") }
+                OutlinedButton(onClick = actions::checkForUpdates, modifier = Modifier.padding(top = 4.dp)) { Text("Check again") }
+            }
+            is UpdateState.Downloading -> {
+                Text("Downloading ${state.release.versionName}… ${state.percent}%", fontSize = 17.sp)
+                LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            }
+            UpdateState.Installing -> {
+                Text("Installing…", fontSize = 17.sp)
+                Hint("Android will ask you to confirm. Enclave restarts on the new version.")
+            }
+            is UpdateState.Failed -> {
+                Text(state.message, fontSize = 16.sp)
+                OutlinedButton(onClick = actions::checkForUpdates, modifier = Modifier.padding(top = 4.dp)) { Text("Try again") }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+    Group {
+        SwitchRow("Check automatically", settings.autoCheckUpdates, actions.prefs::setAutoCheckUpdates)
+        Hint("Once a day, when you come back to the home screen. It only checks — installing always waits for you.")
+    }
+    Group {
+        Hint("Updates come from github.com/rayalavcp/Enclave. Enclave checks the download's size and checksum, and that it's signed with the same key as the Enclave you have; Android checks the signature again before installing.")
+        TextButton(onClick = actions::openOnGitHub) { Text("Open on GitHub") }
     }
 }
 
