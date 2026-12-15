@@ -1,15 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Enclave icon: an open arch (a doorway into a private space) with a small light inside. -->
+<!-- Enclave icon: an open outer arch around a softly lit inner doorway. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <path
-        android:strokeColor="#EEF2F5"
+        android:strokeColor="#F2F5F8"
         android:strokeWidth="4.5"
         android:strokeLineCap="round"
         android:fillColor="#00000000"
-        android:pathData="M40,74 L40,50 A14,14 0 0,1 68,50 L68,74" />
-    <path
-        android:fillColor="#A9C1D9"
-        android:pathData="M54,54.5 a3.5,3.5 0 1,1 -0.01,0 Z" />
+        android:pathData="M34,76 L34,52 A20,20 0 0,1 74,52 L74,76" />
+    <path android:pathData="M44,76 L44,54 A10,10 0 0,1 64,54 L64,76 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54" android:startY="44"
+                android:endX="54" android:endY="76"
+                android:startColor="#D3E2F0"
+                android:endColor="#7896B3" />
+        </aapt:attr>
+    </path>
 </vector>
