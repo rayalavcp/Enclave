@@ -2,6 +2,7 @@ package io.github.rayalavcp.enclave
 
 import android.Manifest
 import android.app.DatePickerDialog
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -37,7 +38,7 @@ import io.github.rayalavcp.enclave.widgets.AppWidgetController
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-private enum class Screen { HOME, SETTINGS, WIDGET_PICKER, DRIVE }
+private enum class Screen { HOME, SETTINGS, WIDGET_PICKER, DRIVE, SETUP }
 
 // FragmentActivity (not ComponentActivity) because BiometricPrompt needs it.
 class MainActivity : FragmentActivity() {
@@ -48,6 +49,32 @@ class MainActivity : FragmentActivity() {
     private var screen by mutableStateOf(Screen.HOME)
     private var homeSignal by mutableIntStateOf(0)
     private var resumeCount by mutableIntStateOf(0)
+    private var settingsPage by mutableStateOf(SettingsPage.MAIN)
+
+    // Default home app: Android's own "make default" prompt; if it doesn't take, the Home app settings page.
+    private val homeRole = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        resumeCount++
+        if (!isDefaultHome()) openHomeSettings()
+    }
+
+    private fun isDefaultHome(): Boolean {
+        val rm = getSystemService(RoleManager::class.java) ?: return false
+        return rm.isRoleAvailable(RoleManager.ROLE_HOME) && rm.isRoleHeld(RoleManager.ROLE_HOME)
+    }
+
+    private fun requestDefaultHome() {
+        val rm = getSystemService(RoleManager::class.java)
+        if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+            runCatching { homeRole.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME)) }.onFailure { openHomeSettings() }
+        } else if (rm == null || !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+            openHomeSettings()
+        }
+    }
+
+    private fun openHomeSettings() {
+        runCatching { startActivity(Intent(AndroidSettings.ACTION_HOME_SETTINGS)) }
+            .onFailure { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) }
+    }
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) { vm.prefs.setWeatherPlace(null); vm.refreshWeather(force = true) }
@@ -64,6 +91,7 @@ class MainActivity : FragmentActivity() {
         widgets = AppWidgetController(this, vm.prefs)
         customIcons = CustomIcons(this, vm.prefs) { vm.icons.clear() }
         if (intent?.action == ACTION_DRIVE) screen = Screen.DRIVE
+        else if (!vm.prefs.settings.value.setupDone) screen = Screen.SETUP
 
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
@@ -91,7 +119,7 @@ class MainActivity : FragmentActivity() {
                     }
                     when (screen) {
                         Screen.HOME -> HomeRoute(vm, workLock, widgets, customIcons, homeSignal,
-                            onOpenSettings = { screen = Screen.SETTINGS }, onOpenDrive = { screen = Screen.DRIVE },
+                            onOpenSettings = { page -> settingsPage = page; screen = Screen.SETTINGS }, onOpenDrive = { screen = Screen.DRIVE },
                             onAllowCalendar = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) })
 
                         Screen.SETTINGS -> {
@@ -103,6 +131,8 @@ class MainActivity : FragmentActivity() {
                                 hostedWidgets = settings.appWidgetIds.map { HostedWidget(it, widgets.label(it)) },
                                 locationAllowed = remember(resumeCount) { granted(Manifest.permission.ACCESS_COARSE_LOCATION) },
                                 calendarAllowed = remember(resumeCount) { granted(Manifest.permission.READ_CALENDAR) },
+                                isDefaultHome = remember(resumeCount) { isDefaultHome() },
+                                initialPage = settingsPage,
                                 iconPacks = packs,
                                 liveWallpaperActive = live,
                                 phoneSettings = PHONE_SETTINGS,
@@ -115,6 +145,18 @@ class MainActivity : FragmentActivity() {
                             WidgetPicker(choices, onPick = { screen = Screen.HOME; widgets.add(it.info) },
                                 onClose = { screen = Screen.SETTINGS })
                         }
+
+                        Screen.SETUP -> SetupScreen(
+                            settings = settings,
+                            dark = dark,
+                            apps = state.apps.filter { it.profileKind == ProfileKind.PERSONAL },
+                            isDefaultHome = remember(resumeCount) { isDefaultHome() },
+                            locationAllowed = remember(resumeCount) { granted(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                            calendarAllowed = remember(resumeCount) { granted(Manifest.permission.READ_CALENDAR) },
+                            liveWallpaperActive = remember(resumeCount) { CalmWallpapers.liveIsActive(this@MainActivity) },
+                            actions = settingsActions(dark),
+                            onFinish = { vm.prefs.setSetupDone(true); screen = Screen.HOME; vm.refreshWeather() },
+                        )
 
                         Screen.DRIVE -> {
                             val chosen = state.resolve(settings.driveApps)
@@ -149,7 +191,7 @@ class MainActivity : FragmentActivity() {
             runCatching { startActivity(CalmWallpapers.liveSetIntent(this@MainActivity)) }
                 .onFailure { toast("This phone can't set live wallpapers from here") }
         }
-        override fun addAppWidget() { screen = Screen.WIDGET_PICKER }
+        override fun addAppWidget() { settingsPage = SettingsPage.WIDGETS; screen = Screen.WIDGET_PICKER }
         override fun removeAppWidget(id: Int) = widgets.remove(id)
         override fun openPhoneSetting(action: String) {
             runCatching { startActivity(Intent(action)) }
@@ -161,6 +203,8 @@ class MainActivity : FragmentActivity() {
                 .onFailure { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=icon%20pack&c=apps"))) }
         }
         override fun close() { screen = Screen.HOME }
+        override fun requestDefaultHome() = this@MainActivity.requestDefaultHome()
+        override fun runSetup() { screen = Screen.SETUP }
         override fun requestLocation() = locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
         override fun requestCalendar() = calendarPermission.launch(Manifest.permission.READ_CALENDAR)
         override suspend fun searchCities(query: String) = vm.weather.search(query)
@@ -180,6 +224,8 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         if (intent.action == ACTION_DRIVE) {
             screen = Screen.DRIVE
+        } else if (screen == Screen.SETUP && !vm.prefs.settings.value.setupDone) {
+            resumeCount++ // e.g. just became the default home app: refresh the setup page
         } else {
             screen = Screen.HOME
             homeSignal++

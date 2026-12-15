@@ -3,7 +3,12 @@ package io.github.rayalavcp.enclave.ui
 import android.content.ComponentName
 import android.os.Process
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import io.github.rayalavcp.enclave.ui.theme.LocalPalette
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -76,7 +81,7 @@ class HomeScreenshotTest {
     private fun Home(s: Settings) = Themed(s) {
         HomeContent(
             state = state, settings = s, actions = AppActions(),
-            onOpenDrawer = {}, onOpenWork = {}, onOpenSettings = {}, onOpenPhoneSettings = {}, onOpenDrive = {},
+            onOpenDrawer = {}, onOpenWork = {}, onLongPress = {},
             widgetArea = {
                 WeatherLine(WeatherNow(12.0, 61, true, 15.0, 8.0, "Berlin", 0), false, null) {}
                 WidgetLine("Team sync · 3:30 PM")
@@ -109,22 +114,57 @@ class HomeScreenshotTest {
         }
     }
 
-    @Test fun settings_light() = paparazzi.snapshot {
-        val s = settings("slate", Mode.LIGHT, "sea")
+    private val fakeActions get() = object : SettingsActions {
+        override val prefs = LauncherPrefs(paparazzi.context)
+        override fun setStillWallpaper(scene: CalmScene, lockScreenToo: Boolean) {}
+        override fun setLiveWallpaper() {}
+        override fun addAppWidget() {}
+        override fun removeAppWidget(id: Int) {}
+        override fun openPhoneSetting(action: String) {}
+        override fun openDrive() {}
+        override fun findIconPacks() {}
+        override fun close() {}
+    }
+
+    @Composable
+    private fun SettingsAt(s: Settings, page: SettingsPage, dark: Boolean, isDefault: Boolean = true) = Themed(s) {
+        SettingsScreen(s, dark = dark, hostedWidgets = emptyList(), isDefaultHome = isDefault, initialPage = page,
+            iconPacks = emptyList(), liveWallpaperActive = false,
+            phoneSettings = listOf(PhoneSetting("All settings", ""), PhoneSetting("Wi-Fi", ""), PhoneSetting("Bluetooth", ""),
+                PhoneSetting("Display", ""), PhoneSetting("Default home app", "")),
+            actions = fakeActions)
+    }
+
+    @Test fun settings_main_light() = paparazzi.snapshot {
+        SettingsAt(settings("slate", Mode.LIGHT, "sea").copy(builtInWidgets = setOf("weather", "battery")), SettingsPage.MAIN, dark = false, isDefault = false)
+    }
+    @Test fun settings_main_dark() = paparazzi.snapshot {
+        SettingsAt(settings("slate", Mode.DARK, "sea").copy(builtInWidgets = setOf("weather", "battery")), SettingsPage.MAIN, dark = true)
+    }
+    @Test fun settings_appearance_dark() = paparazzi.snapshot { SettingsAt(settings("lavender", Mode.DARK, "dusk"), SettingsPage.APPEARANCE, dark = true) }
+
+    @Test fun home_menu_dark() = paparazzi.snapshot {
+        val s = settings("slate", Mode.DARK, "sea", Effect.RAIN)
         Themed(s) {
-            SettingsScreen(s, dark = false, hostedWidgets = emptyList(), iconPacks = emptyList(), liveWallpaperActive = false,
-                phoneSettings = listOf(PhoneSetting("All settings", ""), PhoneSetting("Wi-Fi", ""), PhoneSetting("Display", "")),
-                actions = object : SettingsActions {
-                    override val prefs = LauncherPrefs(paparazzi.context)
-                    override fun setStillWallpaper(scene: CalmScene, lockScreenToo: Boolean) {}
-                    override fun setLiveWallpaper() {}
-                    override fun addAppWidget() {}
-                    override fun removeAppWidget(id: Int) {}
-                    override fun openPhoneSetting(action: String) {}
-                    override fun openDrive() {}
-                    override fun findIconPacks() {}
-                    override fun close() {}
-                })
+            Home(s)
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f))) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(LocalPalette.current.panel, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).padding(top = 22.dp)) {
+                HomeMenuContent {}
+            }
+            }
         }
     }
+
+    @Composable
+    private fun Setup(step: SetupStep, s: Settings, isDefault: Boolean = false) = Themed(s) {
+        SetupScreen(s, dark = s.mode == Mode.DARK, apps = personal, isDefaultHome = isDefault, locationAllowed = false,
+            calendarAllowed = false, liveWallpaperActive = false, actions = fakeActions, onFinish = {}, startAt = step)
+    }
+
+    @Test fun setup_welcome() = paparazzi.snapshot { Setup(SetupStep.WELCOME, settings("slate", Mode.DARK, "sea")) }
+    @Test fun setup_default() = paparazzi.snapshot { Setup(SetupStep.DEFAULT, settings("slate", Mode.DARK, "sea")) }
+    @Test fun setup_look_light() = paparazzi.snapshot { Setup(SetupStep.LOOK, settings("sage", Mode.LIGHT, "forest")) }
+    @Test fun setup_apps() = paparazzi.snapshot { Setup(SetupStep.APPS, settings("slate", Mode.DARK, "sea")) }
+    @Test fun setup_done() = paparazzi.snapshot { Setup(SetupStep.DONE, settings("slate", Mode.DARK, "sea")) }
 }

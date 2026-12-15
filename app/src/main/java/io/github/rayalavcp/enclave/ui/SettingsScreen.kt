@@ -1,5 +1,6 @@
 package io.github.rayalavcp.enclave.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,14 +13,26 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Create
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,8 +69,22 @@ interface SettingsActions {
     fun requestCalendar() {}
     suspend fun searchCities(query: String): List<WeatherPlace> = emptyList()
     fun pickCountdownDate() {}
+    /** Asks Android to make Enclave the default home app. */
+    fun requestDefaultHome() {}
+    fun runSetup() {}
 }
 
+/** The pages of Settings. MAIN is the category list; the rest are its sub-pages. */
+enum class SettingsPage(val title: String) {
+    MAIN("Settings"), APPEARANCE("Appearance"), WALLPAPER("Wallpaper"), HOME("Home screen"), ICONS("Icons"),
+    WIDGETS("Widgets"), DRIVE("Drive mode"), PHONE("Phone settings"), TIPS("Gestures & tips"),
+}
+
+/**
+ * Settings, laid out like a phone's own settings app: a short list of categories,
+ * each opening its own page. [initialPage] opens a category directly (from the
+ * home long-press menu); Back then returns home instead of to the list.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -66,196 +93,226 @@ fun SettingsScreen(
     hostedWidgets: List<HostedWidget>,
     locationAllowed: Boolean = false,
     calendarAllowed: Boolean = false,
+    isDefaultHome: Boolean = true,
+    initialPage: SettingsPage = SettingsPage.MAIN,
     iconPacks: List<IconPackInfo>,
     liveWallpaperActive: Boolean,
     phoneSettings: List<PhoneSetting>,
     actions: SettingsActions,
 ) {
     val palette = LocalPalette.current
-    val prefs = actions.prefs
-    var confirmStill by remember { mutableStateOf<CalmScene?>(null) }
+    var page by rememberSaveable(initialPage) { mutableStateOf(initialPage) }
+    val openedDirectly = initialPage != SettingsPage.MAIN
+    val back = { if (page == SettingsPage.MAIN || openedDirectly) actions.close() else page = SettingsPage.MAIN }
+    BackHandler(onBack = back)
 
     LazyColumn(
-        Modifier.fillMaxSize().background(palette.panel).systemBarsPadding().imePadding().padding(horizontal = 24.dp),
+        Modifier.fillMaxSize().background(palette.panel).systemBarsPadding().imePadding().padding(horizontal = 20.dp),
     ) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Settings", fontSize = 32.sp, fontWeight = FontWeight.Light, modifier = Modifier.weight(1f))
-                TextButton(onClick = actions::close) { Text("Done") }
-            }
-        }
-
-        // ── Appearance ─────────────────────────────────────────
-        item { Section("Appearance") }
-        item {
-            Label("Mode")
-            Chips(Mode.entries, settings.mode, { it.label }, prefs::setMode)
-        }
-        item {
-            Label("Theme")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(Themes.all) { t ->
-                    val selected = t.id == settings.themeId
-                    val p = if (dark) t.darkMode else t.lightMode
-                    Column(Modifier.clickable { prefs.setTheme(t.id) }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            Modifier.size(44.dp).clip(CircleShape)
-                                .background(if (dark) Color(0xFF20262C) else Color(0xFFEDE8E1))
-                                .border(if (selected) 3.dp else 1.dp, if (selected) palette.accent else palette.faint, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) { Text("Aa", color = p.text, fontSize = 15.sp) }
-                        Text(t.name, fontSize = 13.sp, color = if (selected) palette.text else palette.dim, modifier = Modifier.padding(top = 6.dp))
-                    }
+        item(key = "header_${page.name}") {
+            if (page == SettingsPage.MAIN) {
+                Row(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Settings", fontSize = 34.sp, fontWeight = FontWeight.Light, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                    TextButton(onClick = actions::close) { Text("Done") }
                 }
-            }
-        }
-        item { Label("Text colour"); Swatches(settings.textColor, prefs::setTextColor) }
-        item { Label("Accent colour"); Swatches(settings.accentColor, prefs::setAccentColor) }
-        item {
-            Label("Font")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FontChoice.entries.forEach { f ->
-                    FilterChip(
-                        selected = settings.font == f, onClick = { prefs.setFont(f) },
-                        label = { Text(f.label, fontFamily = Themes.fontFamily(f)) },
-                    )
-                }
-            }
-        }
-        item {
-            Label("Text size")
-            val sizes = listOf(0.9f to "Small", 1f to "Normal", 1.15f to "Large", 1.3f to "Extra large")
-            Chips(sizes.map { it.first }, sizes.minBy { kotlin.math.abs(it.first - settings.textSize) }.first,
-                { v -> sizes.first { it.first == v }.second }, prefs::setTextSize)
-        }
-
-        // ── Home layout ────────────────────────────────────────
-        item { Section("Home screen") }
-        item { SwitchRow("Show clock", settings.showClock, prefs::setShowClock) }
-        item { Label("App icons"); Chips(IconPosition.entries, settings.iconPosition, { it.label }, prefs::setIconPosition) }
-        item { Label("Align apps"); Chips(Align.entries, settings.alignment, { it.label }, prefs::setAlignment) }
-        item { Label("Quick bar"); Chips(QuickBarPosition.entries, settings.quickBarPosition, { it.label }, prefs::setQuickBarPosition) }
-        item { Hint("Choose home apps in All apps: long-press an app → Add to home. Long-press a home app to reorder it.") }
-
-        // ── Icons ──────────────────────────────────────────────
-        item { Section("Icons") }
-        item {
-            Label("Built-in styles")
-            Chips(IconPackId.builtIn.map { it.first }, settings.iconPack.takeIf { s -> IconPackId.builtIn.any { it.first == s } },
-                { id -> IconPackId.builtIn.first { it.first == id }.second }, prefs::setIconPack)
-            Hint("Styles recolour each app's own icon.")
-        }
-        item {
-            Label("Installed icon packs")
-            if (iconPacks.isEmpty()) {
-                Hint("None installed. Icon packs made for Nova or other launchers work here.")
-            }
-            iconPacks.forEach { pack ->
-                Row(Modifier.fillMaxWidth().clickable { prefs.setIconPack(pack.packageName) }.padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(pack.label, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                    if (settings.iconPack == pack.packageName) Icon(Icons.Outlined.Check, null, tint = palette.accent)
-                }
-            }
-            OutlinedButton(onClick = actions::findIconPacks, modifier = Modifier.padding(top = 4.dp)) { Text("Find icon packs") }
-            Hint("Custom icon for one app: long-press it → Change icon.")
-        }
-
-        // ── Wallpaper ──────────────────────────────────────────
-        item { Section("Wallpaper") }
-        item {
-            Label("Scene (follows light / dark mode)")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(CalmWallpapers.all) { scene ->
-                    val selected = scene.id == settings.scene
-                    val thumb = remember(scene.id, dark, settings.effect) {
-                        CalmWallpapers.render(scene, dark, 180, 380).also {
-                            WeatherEffects.still(android.graphics.Canvas(it), settings.effect, 180, 380, dark)
-                        }.asImageBitmap()
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Image(thumb, contentDescription = scene.name, contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(width = 84.dp, height = 176.dp).clip(RoundedCornerShape(14.dp))
-                                .border(BorderStroke(if (selected) 3.dp else 1.dp, if (selected) palette.accent else palette.faint), RoundedCornerShape(14.dp))
-                                .clickable { prefs.setScene(scene.id); prefs.setTheme(scene.themeId) })
-                        Text(scene.name, fontSize = 13.sp, color = if (selected) palette.text else palette.dim, modifier = Modifier.padding(top = 6.dp))
-                    }
-                }
-            }
-            Hint("Picking a scene also picks a matching theme.")
-        }
-        item { Label("Weather effect"); Chips(Effect.entries, settings.effect, { it.label }, prefs::setEffect) }
-        item {
-            Spacer(Modifier.height(8.dp))
-            if (liveWallpaperActive) {
-                Hint("Enclave's live wallpaper is on: changes show right away.")
             } else {
-                Button(onClick = actions::setLiveWallpaper) { Text("Use as live wallpaper") }
-                Hint("Animated, and switches light / dark with your phone. Android asks you to confirm.")
-            }
-            OutlinedButton(onClick = { confirmStill = CalmWallpapers.byId(settings.scene) }, modifier = Modifier.padding(top = 4.dp)) {
-                Text("Set as still wallpaper")
-            }
-        }
-
-        // ── Widgets ────────────────────────────────────────────
-        item { Section("Widgets") }
-        BuiltInWidget.all.forEach { (id, name) ->
-            item(key = "builtin_$id") { SwitchRow(name, id in settings.builtInWidgets) { prefs.setBuiltInWidget(id, it) } }
-            if (id in settings.builtInWidgets) item(key = "builtin_opts_$id") {
-                Column(Modifier.padding(start = 12.dp, bottom = 6.dp)) {
-                    when (id) {
-                        BuiltInWidget.WEATHER -> WeatherOptions(settings, locationAllowed, actions)
-                        BuiltInWidget.EVENT -> if (calendarAllowed) Hint("Shows your next calendar event in the coming week.")
-                            else OutlinedButton(onClick = actions::requestCalendar) { Text("Allow calendar access") }
-                        BuiltInWidget.COUNTDOWN -> CountdownOptions(settings, actions)
-                        BuiltInWidget.WORLD_CLOCK -> WorldClockOptions(settings.worldZone, prefs::setWorldZone)
-                    }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
+                    Text(page.title, fontSize = 26.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(start = 4.dp))
                 }
             }
         }
-        if (BuiltInWidget.NOTE in settings.builtInWidgets) {
-            item {
-                var draft by remember(settings.note) { mutableStateOf(settings.note) }
-                OutlinedTextField(value = draft, onValueChange = { draft = it.take(80); prefs.setNote(draft) },
-                    label = { Text("Note text") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-            }
+        when (page) {
+            SettingsPage.MAIN -> item { MainPage(settings, iconPacks, isDefaultHome, actions) { page = it } }
+            SettingsPage.APPEARANCE -> item { AppearancePage(settings, dark, actions.prefs) }
+            SettingsPage.WALLPAPER -> item { WallpaperPage(settings, dark, liveWallpaperActive, actions) }
+            SettingsPage.HOME -> item { HomePage(settings, actions.prefs) }
+            SettingsPage.ICONS -> item { IconsPage(settings, iconPacks, actions) }
+            SettingsPage.WIDGETS -> item { WidgetsPage(settings, hostedWidgets, locationAllowed, calendarAllowed, actions) }
+            SettingsPage.DRIVE -> item { DrivePage(settings, actions) }
+            SettingsPage.PHONE -> item { PhonePage(phoneSettings, actions) }
+            SettingsPage.TIPS -> item { TipsPage() }
         }
-        item { Label("From other apps") }
-        items(hostedWidgets, key = { "app_${it.id}" }) { w ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(w.label, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { actions.removeAppWidget(w.id) }) { Text("Remove") }
-            }
-        }
-        item { OutlinedButton(onClick = actions::addAppWidget, modifier = Modifier.padding(vertical = 4.dp)) { Text("Add widget") } }
+        item { Spacer(Modifier.height(40.dp)) }
+    }
+}
 
-        // ── Drive mode ─────────────────────────────────────────
-        item { Section("Drive mode") }
-        item {
-            Button(onClick = actions::openDrive) { Text("Open drive mode") }
-            Hint(if (settings.driveApps.isEmpty()) "Apps: chosen automatically (maps, music, phone, messages)."
-                 else "Apps: ${settings.driveApps.size} chosen. Long-press an app → Add to / Remove from drive mode.")
-            if (settings.driveApps.isNotEmpty()) TextButton(onClick = prefs::resetDriveApps) { Text("Choose automatically again") }
-            Hint("Quick access: add the Drive mode tile to Quick Settings (swipe down twice → edit), or long-press the Enclave icon.")
-        }
+// ── Main list ─────────────────────────────────────────────────
 
-        // ── Phone settings ─────────────────────────────────────
-        item { Section("Phone settings") }
-        item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                phoneSettings.forEach { s -> AssistChip(onClick = { actions.openPhoneSetting(s.action) }, label = { Text(s.label) }) }
-            }
-        }
-
-        item {
-            Section("Tips")
-            Hint("Swipe up on home for All apps. Swipe left for Work apps.")
-            Hint("Long-press the clock to open these settings.")
-            Spacer(Modifier.height(40.dp))
+@Composable
+private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaultHome: Boolean, actions: SettingsActions, open: (SettingsPage) -> Unit) {
+    val palette = LocalPalette.current
+    if (!isDefaultHome) {
+        Group {
+            Text("Enclave isn't your home app yet", fontSize = 17.sp, modifier = Modifier.padding(top = 6.dp))
+            Hint("Make it the default so the Home button brings you here.")
+            Button(onClick = actions::requestDefaultHome, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) { Text("Set as default") }
         }
     }
+    val iconLabel = IconPackId.builtIn.firstOrNull { it.first == settings.iconPack }?.second
+        ?: iconPacks.firstOrNull { it.packageName == settings.iconPack }?.label ?: "Icon pack"
+    Group {
+        NavRow(Icons.Outlined.Create, Color(0xFF7C8CF0), "Appearance",
+            "${settings.mode.label} · ${Themes.byId(settings.themeId).name} · ${settings.font.label}") { open(SettingsPage.APPEARANCE) }
+        RowDivider()
+        NavRow(EnclaveIcons.PartlyCloudy, Color(0xFF4FA3C7), "Wallpaper",
+            "${CalmWallpapers.byId(settings.scene).name} · ${settings.effect.label}") { open(SettingsPage.WALLPAPER) }
+        RowDivider()
+        NavRow(Icons.Outlined.Home, Color(0xFF5BB08A), "Home screen",
+            "${settings.homeApps.size} apps · quick bar ${settings.quickBarPosition.label.lowercase()}") { open(SettingsPage.HOME) }
+        RowDivider()
+        NavRow(EnclaveIcons.Apps, Color(0xFFE0A04A), "Icons", iconLabel) { open(SettingsPage.ICONS) }
+    }
+    Group {
+        val n = settings.builtInWidgets.size + settings.appWidgetIds.size
+        NavRow(Icons.Outlined.DateRange, Color(0xFFD97A8C), "Widgets", if (n == 0) "None" else "$n on") { open(SettingsPage.WIDGETS) }
+        RowDivider()
+        NavRow(EnclaveIcons.Car, Color(0xFF8A8F98), "Drive mode", "Big buttons for the car") { open(SettingsPage.DRIVE) }
+    }
+    Group {
+        NavRow(Icons.Outlined.Settings, Color(0xFF6E7A88), "Phone settings", "Wi‑Fi, Bluetooth, display…") { open(SettingsPage.PHONE) }
+        RowDivider()
+        NavRow(Icons.Outlined.CheckCircle, Color(0xFF5BB08A), "Default home app",
+            if (isDefaultHome) "Enclave" else "Not Enclave — tap to change") { actions.requestDefaultHome() }
+    }
+    Group {
+        NavRow(Icons.Outlined.Info, Color(0xFF7C8CF0), "Gestures & tips", "Swipes and long-presses") { open(SettingsPage.TIPS) }
+        RowDivider()
+        NavRow(Icons.Outlined.Refresh, Color(0xFF4FA3C7), "Run setup again", null) { actions.runSetup() }
+    }
+    Text("Enclave ${io.github.rayalavcp.enclave.BuildConfig.VERSION_NAME}", color = palette.faint, fontSize = 12.sp,
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp), textAlign = TextAlign.Center)
+}
 
+/** A grouped, rounded block, like the cards in Samsung / iPhone settings. */
+@Composable
+internal fun Group(content: @Composable ColumnScope.() -> Unit) {
+    val palette = LocalPalette.current
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(22.dp))
+            .background(if (palette.dark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.8f))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun RowDivider() {
+    HorizontalDivider(Modifier.padding(start = 52.dp), thickness = 0.5.dp, color = LocalPalette.current.faint)
+}
+
+@Composable
+private fun NavRow(icon: ImageVector, tint: Color, title: String, summary: String?, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(title, fontSize = 17.sp)
+            if (summary != null) Text(summary, fontSize = 13.sp, color = palette.dim, maxLines = 1)
+        }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = palette.faint)
+    }
+}
+
+// ── Sub-pages ─────────────────────────────────────────────────
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppearancePage(settings: Settings, dark: Boolean, prefs: LauncherPrefs) {
+    Group { Label("Mode"); Chips(Mode.entries, settings.mode, { it.label }, prefs::setMode); Spacer(Modifier.height(8.dp)) }
+    Group { Label("Theme"); ThemePicker(settings.themeId, dark, prefs::setTheme); Spacer(Modifier.height(8.dp)) }
+    Group {
+        Label("Text colour"); Swatches(settings.textColor, prefs::setTextColor)
+        Label("Accent colour"); Swatches(settings.accentColor, prefs::setAccentColor)
+        Spacer(Modifier.height(8.dp))
+    }
+    Group {
+        Label("Font")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FontChoice.entries.forEach { f ->
+                FilterChip(selected = settings.font == f, onClick = { prefs.setFont(f) },
+                    label = { Text(f.label, fontFamily = Themes.fontFamily(f)) })
+            }
+        }
+        Label("Text size")
+        val sizes = listOf(0.9f to "Small", 1f to "Normal", 1.15f to "Large", 1.3f to "Extra large")
+        Chips(sizes.map { it.first }, sizes.minBy { kotlin.math.abs(it.first - settings.textSize) }.first,
+            { v -> sizes.first { it.first == v }.second }, prefs::setTextSize)
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Theme circles, shown in Settings and in setup. */
+@Composable
+internal fun ThemePicker(selectedId: String, dark: Boolean, onSelect: (String) -> Unit) {
+    val palette = LocalPalette.current
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        items(Themes.all) { t ->
+            val selected = t.id == selectedId
+            val p = if (dark) t.darkMode else t.lightMode
+            Column(Modifier.clickable { onSelect(t.id) }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(if (dark) Color(0xFF20262C) else Color(0xFFEDE8E1))
+                        .border(if (selected) 3.dp else 1.dp, if (selected) palette.accent else palette.faint, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Aa", color = p.text, fontSize = 15.sp) }
+                Text(t.name, fontSize = 13.sp, color = if (selected) palette.text else palette.dim, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+}
+
+/** Wallpaper scene thumbnails, shown in Settings and in setup. Picking one also picks its theme. */
+@Composable
+internal fun ScenePicker(settings: Settings, dark: Boolean, prefs: LauncherPrefs) {
+    val palette = LocalPalette.current
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(CalmWallpapers.all) { scene ->
+            val selected = scene.id == settings.scene
+            val thumb = remember(scene.id, dark, settings.effect) {
+                CalmWallpapers.render(scene, dark, 180, 380).also {
+                    WeatherEffects.still(android.graphics.Canvas(it), settings.effect, 180, 380, dark)
+                }.asImageBitmap()
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(thumb, contentDescription = scene.name, contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(width = 84.dp, height = 176.dp).clip(RoundedCornerShape(14.dp))
+                        .border(BorderStroke(if (selected) 3.dp else 1.dp, if (selected) palette.accent else palette.faint), RoundedCornerShape(14.dp))
+                        .clickable { prefs.setScene(scene.id); prefs.setTheme(scene.themeId) })
+                Text(scene.name, fontSize = 13.sp, color = if (selected) palette.text else palette.dim, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun WallpaperPage(settings: Settings, dark: Boolean, liveWallpaperActive: Boolean, actions: SettingsActions) {
+    val prefs = actions.prefs
+    var confirmStill by remember { mutableStateOf<CalmScene?>(null) }
+    Group {
+        Label("Scene")
+        ScenePicker(settings, dark, prefs)
+        Hint("Follows light / dark mode. Picking a scene also picks a matching theme.")
+    }
+    Group { Label("Weather effect"); Chips(Effect.entries, settings.effect, { it.label }, prefs::setEffect); Spacer(Modifier.height(8.dp)) }
+    Group {
+        Spacer(Modifier.height(8.dp))
+        if (liveWallpaperActive) {
+            Hint("Enclave's live wallpaper is on: changes show right away.")
+        } else {
+            Button(onClick = actions::setLiveWallpaper) { Text("Use as live wallpaper") }
+            Hint("Animated, and switches light / dark with your phone. Android asks you to confirm.")
+        }
+        OutlinedButton(onClick = { confirmStill = CalmWallpapers.byId(settings.scene) }, modifier = Modifier.padding(vertical = 4.dp)) {
+            Text("Set as still wallpaper")
+        }
+    }
     confirmStill?.let { scene ->
         AlertDialog(
             onDismissRequest = { confirmStill = null },
@@ -272,9 +329,141 @@ fun SettingsScreen(
     }
 }
 
+@Composable
+private fun HomePage(settings: Settings, prefs: LauncherPrefs) {
+    Group { SwitchRow("Show clock", settings.showClock, prefs::setShowClock) }
+    Group {
+        Label("App icons"); Chips(IconPosition.entries, settings.iconPosition, { it.label }, prefs::setIconPosition)
+        Label("Align apps"); Chips(Align.entries, settings.alignment, { it.label }, prefs::setAlignment)
+        Label("Quick bar"); Chips(QuickBarPosition.entries, settings.quickBarPosition, { it.label }, prefs::setQuickBarPosition)
+        Spacer(Modifier.height(8.dp))
+    }
+    Group {
+        Hint("Choose home apps in All apps: long-press an app → Add to home.")
+        Hint("Long-press a home app to reorder it or add it to the quick bar.")
+    }
+}
+
+@Composable
+private fun IconsPage(settings: Settings, iconPacks: List<IconPackInfo>, actions: SettingsActions) {
+    val palette = LocalPalette.current
+    val prefs = actions.prefs
+    Group {
+        Label("Built-in styles")
+        Chips(IconPackId.builtIn.map { it.first }, settings.iconPack.takeIf { s -> IconPackId.builtIn.any { it.first == s } },
+            { id -> IconPackId.builtIn.first { it.first == id }.second }, prefs::setIconPack)
+        Hint("Styles recolour each app's own icon.")
+    }
+    Group {
+        Label("Installed icon packs")
+        if (iconPacks.isEmpty()) Hint("None installed. Icon packs made for Nova or other launchers work here.")
+        iconPacks.forEach { pack ->
+            Row(Modifier.fillMaxWidth().clickable { prefs.setIconPack(pack.packageName) }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(pack.label, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                if (settings.iconPack == pack.packageName) Icon(Icons.Outlined.Check, null, tint = palette.accent)
+            }
+        }
+        OutlinedButton(onClick = actions::findIconPacks, modifier = Modifier.padding(vertical = 4.dp)) { Text("Find icon packs") }
+    }
+    Group { Hint("Custom icon for one app: long-press it → Change icon.") }
+}
+
+@Composable
+private fun WidgetsPage(settings: Settings, hostedWidgets: List<HostedWidget>, locationAllowed: Boolean, calendarAllowed: Boolean, actions: SettingsActions) {
+    Group { WidgetToggles(settings, locationAllowed, calendarAllowed, actions) }
+    Group {
+        Label("From other apps")
+        if (hostedWidgets.isEmpty()) Hint("None yet.")
+        hostedWidgets.forEach { w ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(w.label, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { actions.removeAppWidget(w.id) }) { Text("Remove") }
+            }
+        }
+        OutlinedButton(onClick = actions::addAppWidget, modifier = Modifier.padding(vertical = 4.dp)) { Text("Add widget") }
+    }
+}
+
+/** On/off switches for the built-in widgets, each with its options underneath. Used in Settings and setup. */
+@Composable
+internal fun WidgetToggles(settings: Settings, locationAllowed: Boolean, calendarAllowed: Boolean, actions: SettingsActions,
+                           only: List<String>? = null) {
+    val prefs = actions.prefs
+    BuiltInWidget.all.filter { only == null || it.first in only }.forEach { (id, name) ->
+        SwitchRow(name, id in settings.builtInWidgets) { prefs.setBuiltInWidget(id, it) }
+        if (id in settings.builtInWidgets) {
+            Column(Modifier.padding(start = 12.dp, bottom = 6.dp)) {
+                when (id) {
+                    BuiltInWidget.WEATHER -> WeatherOptions(settings, locationAllowed, actions)
+                    BuiltInWidget.EVENT -> if (calendarAllowed) Hint("Shows your next calendar event in the coming week.")
+                        else OutlinedButton(onClick = actions::requestCalendar) { Text("Allow calendar access") }
+                    BuiltInWidget.COUNTDOWN -> CountdownOptions(settings, actions)
+                    BuiltInWidget.WORLD_CLOCK -> WorldClockOptions(settings.worldZone, prefs::setWorldZone)
+                    BuiltInWidget.NOTE -> {
+                        var draft by remember(settings.note) { mutableStateOf(settings.note) }
+                        OutlinedTextField(value = draft, onValueChange = { draft = it.take(80); prefs.setNote(draft) },
+                            label = { Text("Note text") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrivePage(settings: Settings, actions: SettingsActions) {
+    val prefs = actions.prefs
+    Group {
+        Button(onClick = actions::openDrive, modifier = Modifier.padding(top = 8.dp)) { Text("Open drive mode") }
+        Hint(if (settings.driveApps.isEmpty()) "Apps: chosen automatically (maps, music, phone, messages)."
+             else "Apps: ${settings.driveApps.size} chosen. Long-press an app → Add to / Remove from drive mode.")
+        if (settings.driveApps.isNotEmpty()) TextButton(onClick = prefs::resetDriveApps) { Text("Choose automatically again") }
+    }
+    Group {
+        Hint("Quick access: add the Drive mode tile to Quick Settings (swipe down twice → edit), or long-press the Enclave icon.")
+    }
+}
+
+@Composable
+private fun PhonePage(phoneSettings: List<PhoneSetting>, actions: SettingsActions) {
+    Group {
+        phoneSettings.forEachIndexed { i, s ->
+            if (i > 0) HorizontalDivider(thickness = 0.5.dp, color = LocalPalette.current.faint)
+            Row(Modifier.fillMaxWidth().clickable { actions.openPhoneSetting(s.action) }.padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(s.label, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = LocalPalette.current.faint)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TipsPage() {
+    Group {
+        Tips.all.forEach { (title, text) ->
+            Text(title, fontSize = 17.sp, modifier = Modifier.padding(top = 10.dp))
+            Hint(text)
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** How to get around, shown in Settings and at the end of setup. */
+internal object Tips {
+    val all = listOf(
+        "Swipe up" to "All your apps, with search.",
+        "Swipe left" to "Work apps (asks for your fingerprint).",
+        "Long-press empty space" to "Wallpaper, widgets, settings and drive mode.",
+        "Long-press an app" to "Add it to home or the quick bar, change its icon, or open app info.",
+        "Tap the clock" to "Your alarms.",
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WeatherOptions(settings: Settings, locationAllowed: Boolean, actions: SettingsActions) {
+internal fun WeatherOptions(settings: Settings, locationAllowed: Boolean, actions: SettingsActions) {
     val prefs = actions.prefs
     val place = settings.weatherPlace
     Hint(when {
@@ -315,7 +504,7 @@ private fun WeatherOptions(settings: Settings, locationAllowed: Boolean, actions
 }
 
 @Composable
-private fun CountdownOptions(settings: Settings, actions: SettingsActions) {
+internal fun CountdownOptions(settings: Settings, actions: SettingsActions) {
     var label by remember(settings.countdownLabel) { mutableStateOf(settings.countdownLabel) }
     OutlinedTextField(value = label, onValueChange = { label = it.take(30); actions.prefs.setCountdown(label, settings.countdownDay) },
         label = { Text("What are you counting down to?") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
@@ -327,7 +516,7 @@ private fun CountdownOptions(settings: Settings, actions: SettingsActions) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WorldClockOptions(zone: String?, onPick: (String?) -> Unit) {
+internal fun WorldClockOptions(zone: String?, onPick: (String?) -> Unit) {
     Hint(if (zone != null) "Showing ${zoneCity(zone)}" else "Search for a city or time zone")
     var query by remember { mutableStateOf("") }
     val all = remember { java.time.ZoneId.getAvailableZoneIds().filter { '/' in it && !it.startsWith("Etc/") && !it.startsWith("SystemV/") }.sorted() }
@@ -344,23 +533,23 @@ private fun WorldClockOptions(zone: String?, onPick: (String?) -> Unit) {
 }
 
 @Composable
-private fun Section(title: String) {
+internal fun Section(title: String) {
     Text(title, fontSize = 13.sp, color = LocalPalette.current.accent, fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(top = 28.dp, bottom = 6.dp))
 }
 
 @Composable
-private fun Label(text: String) {
+internal fun Label(text: String) {
     Text(text, fontSize = 16.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, color = LocalPalette.current.dim, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(vertical = 3.dp))
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 18.sp, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
@@ -369,7 +558,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> Chips(options: List<T>, selected: T?, label: (T) -> String, onSelect: (T) -> Unit) {
+internal fun <T> Chips(options: List<T>, selected: T?, label: (T) -> String, onSelect: (T) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) }) }
     }
@@ -378,7 +567,7 @@ private fun <T> Chips(options: List<T>, selected: T?, label: (T) -> String, onSe
 /** "Theme" plus colour swatches. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Swatches(selected: Int?, onSelect: (Int?) -> Unit) {
+internal fun Swatches(selected: Int?, onSelect: (Int?) -> Unit) {
     val palette = LocalPalette.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("Theme") })

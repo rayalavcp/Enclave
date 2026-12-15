@@ -9,19 +9,25 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -53,7 +59,7 @@ fun HomeRoute(
     widgets: AppWidgetController,
     customIcons: CustomIcons,
     homeSignal: Int,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: (SettingsPage) -> Unit,
     onOpenDrive: () -> Unit,
     onAllowCalendar: () -> Unit,
 ) {
@@ -65,9 +71,10 @@ fun HomeRoute(
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var tab by remember { mutableStateOf(Tab.PERSONAL) }
     var query by remember { mutableStateOf("") }
+    var menuOpen by remember { mutableStateOf(false) }
 
-    // Home button: close the drawer.
-    LaunchedEffect(homeSignal) { drawerOpen = false; query = "" }
+    // Home button: close the drawer and the menu.
+    LaunchedEffect(homeSignal) { drawerOpen = false; menuOpen = false; query = "" }
     // Back after the relock timeout: leave Work.
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         if (tab == Tab.WORK && !workLock.isUnlocked) tab = Tab.PERSONAL
@@ -112,16 +119,21 @@ fun HomeRoute(
         actions = actions,
         onOpenDrawer = { drawerOpen = true },
         onOpenWork = { withWorkUnlocked { tab = Tab.WORK; drawerOpen = true } },
-        onOpenSettings = onOpenSettings,
-        onOpenPhoneSettings = {
-            context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        },
-        onOpenDrive = onOpenDrive,
+        onLongPress = { menuOpen = true },
         widgetArea = {
             BuiltInWidgets(settings, weatherMessage, onWeatherTap = { vm.refreshWeather(force = true) }, onAllowCalendar = onAllowCalendar)
             settings.appWidgetIds.forEach { id -> AppWidgetSlot(widgets, id) }
         },
     )
+
+    if (menuOpen) HomeMenu(onDismiss = { menuOpen = false }) { item ->
+        menuOpen = false
+        when (item) {
+            HomeMenuItem.DRIVE -> onOpenDrive()
+            HomeMenuItem.PHONE -> context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            else -> onOpenSettings(item.page)
+        }
+    }
 
     AnimatedVisibility(
         visible = drawerOpen,
@@ -148,9 +160,7 @@ internal fun HomeContent(
     actions: AppActions,
     onOpenDrawer: () -> Unit,
     onOpenWork: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenPhoneSettings: () -> Unit,
-    onOpenDrive: () -> Unit,
+    onLongPress: () -> Unit,
     widgetArea: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -173,18 +183,14 @@ internal fun HomeContent(
             },
         ) { _, drag -> dx += drag.x; dy += drag.y }
     }
+    // Long-press anywhere empty → the menu with settings, wallpaper, widgets, drive mode.
+    val longPress = Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }
 
     Column(
-        Modifier.fillMaxSize().then(gestures).systemBarsPadding().padding(horizontal = 24.dp)
+        Modifier.fillMaxSize().then(gestures).then(longPress).systemBarsPadding().padding(horizontal = 24.dp)
     ) {
         Spacer(Modifier.height(20.dp))
-        Row(verticalAlignment = Alignment.Top) {
-            if (settings.showClock) Clock(Modifier.weight(1f), onLongClick = onOpenSettings)
-            else Spacer(Modifier.weight(1f))
-            TopButton(EnclaveIcons.Car, "Drive mode", onOpenDrive)
-            TopButton(Icons.Outlined.Settings, "Phone settings", onOpenPhoneSettings)
-            TopButton(EnclaveIcons.Tune, "Enclave settings", onOpenSettings)
-        }
+        if (settings.showClock) Clock(Modifier.fillMaxWidth(), onLongClick = onLongPress)
         Spacer(Modifier.height(8.dp))
         Column(content = widgetArea)
 
@@ -194,7 +200,7 @@ internal fun HomeContent(
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.Bottom) {
             if (homeApps.isEmpty()) item {
                 Text(
-                    "Your home screen is empty.\nOpen All apps, long-press an app and choose Add to home.",
+                    "Swipe up for all apps.\nLong-press an app there → Add to home.",
                     color = palette.dim, fontSize = 15.sp, lineHeight = 22.sp,
                     textAlign = when (settings.alignment) { Align.START -> TextAlign.Start; Align.CENTER -> TextAlign.Center; Align.END -> TextAlign.End },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -207,18 +213,54 @@ internal fun HomeContent(
 
         if (settings.quickBarPosition == QuickBarPosition.BOTTOM) QuickBar(quickApps, actions)
 
-        // All apps handle (also: swipe up).
-        Column(
-            Modifier.fillMaxWidth().clickable(onClick = onOpenDrawer).padding(top = 4.dp, bottom = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = null, tint = palette.dim)
-            Text("All apps", color = palette.dim, fontSize = 13.sp)
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+enum class HomeMenuItem(val label: String, val page: SettingsPage) {
+    WALLPAPER("Wallpaper", SettingsPage.WALLPAPER), WIDGETS("Widgets", SettingsPage.WIDGETS),
+    HOME("Home screen", SettingsPage.HOME), DRIVE("Drive mode", SettingsPage.MAIN),
+    PHONE("Phone settings", SettingsPage.MAIN), SETTINGS("Settings", SettingsPage.MAIN),
+}
+
+/** The sheet that slides up when you long-press the home screen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeMenu(onDismiss: () -> Unit, onPick: (HomeMenuItem) -> Unit) {
+    val palette = LocalPalette.current
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = palette.panel, contentColor = palette.text) {
+        HomeMenuContent(onPick)
+    }
+}
+
+/** The menu's tiles, kept stateless so previews can render them. */
+@Composable
+internal fun HomeMenuContent(onPick: (HomeMenuItem) -> Unit) {
+    val palette = LocalPalette.current
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 20.dp)) {
+        HomeMenuItem.entries.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { item ->
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable { onPick(item) }.padding(vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.size(52.dp).clip(CircleShape).background(palette.text.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+                            Icon(item.icon(), contentDescription = null, tint = palette.text, modifier = Modifier.size(24.dp))
+                        }
+                        Text(item.label, fontSize = 13.sp, color = palette.dim, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
         }
     }
 }
 
-@Composable
-private fun TopButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick) { Icon(icon, contentDescription = label, tint = LocalPalette.current.dim) }
+private fun HomeMenuItem.icon(): ImageVector = when (this) {
+    HomeMenuItem.WALLPAPER -> EnclaveIcons.PartlyCloudy
+    HomeMenuItem.WIDGETS -> Icons.Outlined.DateRange
+    HomeMenuItem.HOME -> Icons.Outlined.Home
+    HomeMenuItem.DRIVE -> EnclaveIcons.Car
+    HomeMenuItem.PHONE -> Icons.Outlined.Settings
+    HomeMenuItem.SETTINGS -> EnclaveIcons.Tune
 }

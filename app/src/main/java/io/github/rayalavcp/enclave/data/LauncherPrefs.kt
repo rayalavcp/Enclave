@@ -71,6 +71,8 @@ data class Settings(
     val alignment: Align = Align.START,
     val quickBarPosition: QuickBarPosition = QuickBarPosition.BOTTOM,
     val showClock: Boolean = true,
+    /** False until the first-run setup has been finished. */
+    val setupDone: Boolean = false,
     /** App keys ([AppEntry.key]) shown on the home screen, in order. */
     val homeApps: List<String> = emptyList(),
     /** App keys in the quick launch bar, in order. */
@@ -127,6 +129,7 @@ class LauncherPrefs(context: Context) {
     fun setAlignment(a: Align) = update { putString(K_ALIGN, a.name) }
     fun setQuickBarPosition(p: QuickBarPosition) = update { putString(K_QUICK_POS, p.name) }
     fun setShowClock(on: Boolean) = update { putBoolean(K_CLOCK, on) }
+    fun setSetupDone(done: Boolean) = update { putBoolean(K_SETUP_DONE, done) }
 
     fun toggleHomeApp(key: String) {
         val cur = settings.value.homeApps
@@ -222,6 +225,7 @@ class LauncherPrefs(context: Context) {
         private const val K_ALIGN = "alignment"
         private const val K_QUICK_POS = "quick_bar_position"
         private const val K_CLOCK = "show_clock"
+        private const val K_SETUP_DONE = "setup_done"
         private const val K_HOME_APPS = "home_apps"
         private const val K_QUICK_BAR = "quick_bar"
         private const val K_ICON_PACK = "icon_pack"
@@ -267,6 +271,7 @@ class LauncherPrefs(context: Context) {
                 alignment = sp.enum(K_ALIGN, d.alignment),
                 quickBarPosition = sp.enum(K_QUICK_POS, d.quickBarPosition),
                 showClock = sp.getBoolean(K_CLOCK, d.showClock),
+                setupDone = sp.getBoolean(K_SETUP_DONE, d.setupDone),
                 homeApps = sp.list(K_HOME_APPS),
                 quickBar = sp.list(K_QUICK_BAR),
                 iconPack = sp.getString(K_ICON_PACK, null) ?: d.iconPack,
