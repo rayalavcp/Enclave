@@ -3,6 +3,12 @@
 
     <!-- Calm wallpapers: lets the app set the system wallpaper. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Weather only (Open-Meteo). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Optional: weather for where you are, instead of a chosen city. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Optional: next-event widget. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
 

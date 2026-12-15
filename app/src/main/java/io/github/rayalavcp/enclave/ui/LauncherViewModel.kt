@@ -18,6 +18,9 @@ import io.github.rayalavcp.enclave.data.LauncherPrefs
 import io.github.rayalavcp.enclave.data.Profile
 import io.github.rayalavcp.enclave.data.Settings
 import io.github.rayalavcp.enclave.icons.IconLoader
+import io.github.rayalavcp.enclave.data.BuiltInWidget
+import io.github.rayalavcp.enclave.data.Effect
+import io.github.rayalavcp.enclave.weather.WeatherRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +42,18 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val prefs = LauncherPrefs(app)
     val settings: StateFlow<Settings> = prefs.settings
     val icons = IconLoader(app)
+    val weather = WeatherRepository(app, prefs)
+
+    private val _weatherMessage = MutableStateFlow<String?>(null)
+    /** Why there's no weather to show (no place chosen, no network...), or null. */
+    val weatherMessage: StateFlow<String?> = _weatherMessage.asStateFlow()
+
+    /** Gets fresh weather when it's older than 30 minutes, or now if [force]. Only if something uses it. */
+    fun refreshWeather(force: Boolean = false) {
+        val s = settings.value
+        if (BuiltInWidget.WEATHER !in s.builtInWidgets && s.effect != Effect.WEATHER) return
+        viewModelScope.launch { _weatherMessage.value = weather.refresh(if (force) 0 else 30 * 60_000L) }
+    }
 
     private val _state = MutableStateFlow(LauncherState())
     val state: StateFlow<LauncherState> = _state.asStateFlow()

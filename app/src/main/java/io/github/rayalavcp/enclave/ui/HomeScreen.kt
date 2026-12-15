@@ -55,8 +55,10 @@ fun HomeRoute(
     homeSignal: Int,
     onOpenSettings: () -> Unit,
     onOpenDrive: () -> Unit,
+    onAllowCalendar: () -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val weatherMessage by vm.weatherMessage.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val prefs = vm.prefs
@@ -116,7 +118,7 @@ fun HomeRoute(
         },
         onOpenDrive = onOpenDrive,
         widgetArea = {
-            BuiltInWidgets(settings.builtInWidgets, settings.note)
+            BuiltInWidgets(settings, weatherMessage, onWeatherTap = { vm.refreshWeather(force = true) }, onAllowCalendar = onAllowCalendar)
             settings.appWidgetIds.forEach { id -> AppWidgetSlot(widgets, id) }
         },
     )

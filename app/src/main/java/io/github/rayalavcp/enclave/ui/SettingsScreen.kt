@@ -31,6 +31,7 @@ import io.github.rayalavcp.enclave.ui.theme.Themes
 import io.github.rayalavcp.enclave.wallpaper.CalmScene
 import io.github.rayalavcp.enclave.wallpaper.CalmWallpapers
 import io.github.rayalavcp.enclave.wallpaper.WeatherEffects
+import io.github.rayalavcp.enclave.widgets.zoneCity
 
 /** One hosted Android widget, as listed in Settings. */
 data class HostedWidget(val id: Int, val label: String)
@@ -49,6 +50,12 @@ interface SettingsActions {
     fun openDrive()
     fun findIconPacks()
     fun close()
+    /** Asks for approximate location (weather). */
+    fun requestLocation() {}
+    /** Asks for calendar access (next-event widget). */
+    fun requestCalendar() {}
+    suspend fun searchCities(query: String): List<WeatherPlace> = emptyList()
+    fun pickCountdownDate() {}
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -57,6 +64,8 @@ fun SettingsScreen(
     settings: Settings,
     dark: Boolean,
     hostedWidgets: List<HostedWidget>,
+    locationAllowed: Boolean = false,
+    calendarAllowed: Boolean = false,
     iconPacks: List<IconPackInfo>,
     liveWallpaperActive: Boolean,
     phoneSettings: List<PhoneSetting>,
@@ -193,6 +202,17 @@ fun SettingsScreen(
         item { Section("Widgets") }
         BuiltInWidget.all.forEach { (id, name) ->
             item(key = "builtin_$id") { SwitchRow(name, id in settings.builtInWidgets) { prefs.setBuiltInWidget(id, it) } }
+            if (id in settings.builtInWidgets) item(key = "builtin_opts_$id") {
+                Column(Modifier.padding(start = 12.dp, bottom = 6.dp)) {
+                    when (id) {
+                        BuiltInWidget.WEATHER -> WeatherOptions(settings, locationAllowed, actions)
+                        BuiltInWidget.EVENT -> if (calendarAllowed) Hint("Shows your next calendar event in the coming week.")
+                            else OutlinedButton(onClick = actions::requestCalendar) { Text("Allow calendar access") }
+                        BuiltInWidget.COUNTDOWN -> CountdownOptions(settings, actions)
+                        BuiltInWidget.WORLD_CLOCK -> WorldClockOptions(settings.worldZone, prefs::setWorldZone)
+                    }
+                }
+            }
         }
         if (BuiltInWidget.NOTE in settings.builtInWidgets) {
             item {
@@ -250,6 +270,77 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WeatherOptions(settings: Settings, locationAllowed: Boolean, actions: SettingsActions) {
+    val prefs = actions.prefs
+    val place = settings.weatherPlace
+    Hint(when {
+        place != null -> "Showing weather for ${place.name}"
+        locationAllowed -> "Using your approximate location"
+        else -> "Choose a city, or use your approximate location"
+    })
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<WeatherPlace>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(query) {
+        if (query.trim().length < 2) { results = emptyList(); failed = false; return@LaunchedEffect }
+        kotlinx.coroutines.delay(400) // wait for typing to pause
+        searching = true
+        val r = runCatching { actions.searchCities(query) }
+        results = r.getOrDefault(emptyList()); failed = r.isFailure; searching = false
+    }
+    OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search city") }, singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+    when {
+        searching -> Hint("Searching…")
+        failed -> Hint("Couldn't search. Check your connection.")
+        query.trim().length >= 2 && results.isEmpty() -> Hint("No places found")
+    }
+    results.forEach { r ->
+        Text(r.name, fontSize = 16.sp, modifier = Modifier.fillMaxWidth()
+            .clickable { prefs.setWeatherPlace(r); query = ""; results = emptyList() }.padding(vertical = 8.dp))
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = place == null && locationAllowed,
+            onClick = { prefs.setWeatherPlace(null); if (!locationAllowed) actions.requestLocation() },
+            label = { Text("Approximate location") })
+    }
+    Label("Units")
+    Chips(TempUnit.entries, settings.tempUnit, { it.label }, prefs::setTempUnit)
+    Hint("Weather data by Open-Meteo.com. Tap the weather on the home screen to refresh it.")
+}
+
+@Composable
+private fun CountdownOptions(settings: Settings, actions: SettingsActions) {
+    var label by remember(settings.countdownLabel) { mutableStateOf(settings.countdownLabel) }
+    OutlinedTextField(value = label, onValueChange = { label = it.take(30); actions.prefs.setCountdown(label, settings.countdownDay) },
+        label = { Text("What are you counting down to?") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+    val day = settings.countdownDay?.let { java.time.LocalDate.ofEpochDay(it) }
+    OutlinedButton(onClick = actions::pickCountdownDate) {
+        Text(day?.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)) ?: "Pick a date")
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WorldClockOptions(zone: String?, onPick: (String?) -> Unit) {
+    Hint(if (zone != null) "Showing ${zoneCity(zone)}" else "Search for a city or time zone")
+    var query by remember { mutableStateOf("") }
+    val all = remember { java.time.ZoneId.getAvailableZoneIds().filter { '/' in it && !it.startsWith("Etc/") && !it.startsWith("SystemV/") }.sorted() }
+    val matches = remember(query) {
+        val q = query.trim().replace(' ', '_')
+        if (q.length < 2) emptyList() else all.filter { it.contains(q, ignoreCase = true) }.take(8)
+    }
+    OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("City or zone, e.g. Tokyo") }, singleLine = true,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        matches.forEach { z -> AssistChip(onClick = { onPick(z); query = "" }, label = { Text(zoneCity(z)) }) }
+    }
+    if (query.trim().length >= 2 && matches.isEmpty()) Hint("Only cities that name a time zone are listed (e.g. Kolkata, not Mumbai).")
 }
 
 @Composable

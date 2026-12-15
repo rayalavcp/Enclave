@@ -10,7 +10,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
+import io.github.rayalavcp.enclave.data.Effect
 import io.github.rayalavcp.enclave.data.LauncherPrefs
+import io.github.rayalavcp.enclave.weather.WeatherCodes
 import io.github.rayalavcp.enclave.ui.theme.Themes
 
 /**
@@ -81,7 +83,13 @@ class EnclaveWallpaperService : WallpaperService() {
             val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
             dark = Themes.isDark(s.mode, systemDark)
             background = CalmWallpapers.render(CalmWallpapers.byId(s.scene), dark, width, height)
-            effects = WeatherEffects(s.effect, width, height, dark)
+            // "Match weather" follows the last weather the launcher fetched.
+            val effect = if (s.effect == Effect.WEATHER) {
+                if (sp.contains(LauncherPrefs.K_WEATHER_CODE))
+                    WeatherCodes.effect(sp.getInt(LauncherPrefs.K_WEATHER_CODE, 0), sp.getBoolean(LauncherPrefs.K_WEATHER_DAY, true))
+                else Effect.NONE
+            } else s.effect
+            effects = WeatherEffects(effect, width, height, dark)
             notifyColorsChanged()
             handler.removeCallbacks(frame)
             if (visible) drawFrame()

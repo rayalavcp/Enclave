@@ -8,18 +8,45 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Built-in widget ids. */
 object BuiltInWidget {
-    const val BATTERY = "battery"
+    const val WEATHER = "weather"
+    const val EVENT = "event"
     const val ALARM = "alarm"
+    const val BATTERY = "battery"
+    const val COUNTDOWN = "countdown"
+    const val WORLD_CLOCK = "world_clock"
     const val NOTE = "note"
-    val all = listOf(BATTERY to "Battery", ALARM to "Next alarm", NOTE to "Note")
+    const val FLASHLIGHT = "flashlight"
+    /** In the order they appear under the clock. */
+    val all = listOf(
+        WEATHER to "Weather", EVENT to "Next calendar event", ALARM to "Next alarm", BATTERY to "Battery",
+        COUNTDOWN to "Countdown", WORLD_CLOCK to "World clock", NOTE to "Note", FLASHLIGHT to "Flashlight",
+    )
 }
+
+enum class TempUnit(val label: String) { AUTO("Auto"), CELSIUS("°C"), FAHRENHEIT("°F") }
+
+/** A place for the weather widget (from city search). */
+data class WeatherPlace(val name: String, val lat: Double, val lon: Double)
+
+/** Latest weather, always stored in °C. */
+data class WeatherNow(
+    val tempC: Double,
+    val code: Int,
+    val isDay: Boolean,
+    val highC: Double,
+    val lowC: Double,
+    val place: String,
+    val fetchedAt: Long,
+)
 
 enum class Mode(val label: String) { SYSTEM("Follow phone"), LIGHT("Light"), DARK("Dark") }
 enum class FontChoice(val label: String) { SANS("Sans"), LIGHT("Light"), CONDENSED("Condensed"), SERIF("Serif"), MONO("Mono") }
 enum class IconPosition(val label: String) { NONE("No icons"), LEFT("Left"), RIGHT("Right") }
 enum class Align(val label: String) { START("Left"), CENTER("Centre"), END("Right") }
 enum class QuickBarPosition(val label: String) { BOTTOM("Bottom"), TOP("Under clock"), HIDDEN("Hidden") }
-enum class Effect(val label: String) { NONE("None"), RAIN("Rain"), SNOW("Snow"), FOG("Fog"), STARS("Stars"), FIREFLIES("Fireflies") }
+enum class Effect(val label: String) {
+    NONE("None"), WEATHER("Match weather"), RAIN("Rain"), SNOW("Snow"), FOG("Fog"), STARS("Stars"), FIREFLIES("Fireflies")
+}
 
 /** Icon pack choice: [ORIGINAL], one of the built-in styles, or an installed pack's package name. */
 object IconPackId {
@@ -57,6 +84,15 @@ data class Settings(
     /** Android app-widget ids hosted on the home screen, in order. */
     val appWidgetIds: List<Int> = emptyList(),
     val note: String = "",
+    /** null = use the phone's approximate location. */
+    val weatherPlace: WeatherPlace? = null,
+    val tempUnit: TempUnit = TempUnit.AUTO,
+    val weather: WeatherNow? = null,
+    val countdownLabel: String = "",
+    /** Days since 1970-01-01 (java.time epoch day); null = not set. */
+    val countdownDay: Long? = null,
+    /** java.time zone id, e.g. "Europe/London"; null = not set. */
+    val worldZone: String? = null,
     // Drive mode
     /** App keys for drive mode; empty = pick maps/music/phone/messages automatically. */
     val driveApps: List<String> = emptyList(),
@@ -134,6 +170,23 @@ class LauncherPrefs(context: Context) {
     fun removeAppWidget(id: Int) = update { putString(K_APP_WIDGETS, (settings.value.appWidgetIds - id).joinToString(",")) }
     fun setNote(text: String) = update { putString(K_NOTE, text) }
 
+    fun setWeatherPlace(p: WeatherPlace?) = update {
+        if (p == null) { remove(K_W_PLACE); remove(K_W_LAT); remove(K_W_LON) }
+        else { putString(K_W_PLACE, p.name); putString(K_W_LAT, p.lat.toString()); putString(K_W_LON, p.lon.toString()) }
+        remove(K_WEATHER) // fetch again for the new place
+    }
+    fun setTempUnit(u: TempUnit) = update { putString(K_TEMP_UNIT, u.name) }
+    fun setWeather(w: WeatherNow) = update {
+        putString(K_WEATHER, listOf(w.tempC, w.code, w.isDay, w.highC, w.lowC, w.fetchedAt, w.place).joinToString("\t"))
+        putInt(K_WEATHER_CODE, w.code)
+        putBoolean(K_WEATHER_DAY, w.isDay)
+    }
+    fun setCountdown(label: String, day: Long?) = update {
+        putString(K_COUNTDOWN_LABEL, label)
+        if (day == null) remove(K_COUNTDOWN_DAY) else putLong(K_COUNTDOWN_DAY, day)
+    }
+    fun setWorldZone(zone: String?) = update { if (zone == null) remove(K_WORLD_ZONE) else putString(K_WORLD_ZONE, zone) }
+
     // Drive mode
     /** Adds or removes [key]. Returns false if drive mode is already full. */
     fun toggleDriveApp(key: String): Boolean {
@@ -176,12 +229,23 @@ class LauncherPrefs(context: Context) {
         private const val K_BUILT_IN = "built_in_widgets"
         private const val K_APP_WIDGETS = "app_widgets"
         private const val K_NOTE = "note"
+        private const val K_W_PLACE = "weather_place"
+        private const val K_W_LAT = "weather_lat"
+        private const val K_W_LON = "weather_lon"
+        private const val K_TEMP_UNIT = "temp_unit"
+        private const val K_WEATHER = "weather"
+        /** Separate copies of the code and day flag, read by the live wallpaper. */
+        const val K_WEATHER_CODE = "weather_code"
+        const val K_WEATHER_DAY = "weather_day"
+        private const val K_COUNTDOWN_LABEL = "countdown_label"
+        private const val K_COUNTDOWN_DAY = "countdown_day"
+        private const val K_WORLD_ZONE = "world_zone"
         private const val K_DRIVE_APPS = "drive_apps"
         private const val K_SCENE = "scene"
         private const val K_EFFECT = "effect"
 
         /** Settings the live wallpaper depends on. */
-        val WALLPAPER_KEYS = setOf(K_SCENE, K_EFFECT, K_MODE, K_THEME)
+        val WALLPAPER_KEYS = setOf(K_SCENE, K_EFFECT, K_MODE, K_THEME, K_WEATHER_CODE, K_WEATHER_DAY)
 
         private inline fun <reified E : Enum<E>> SharedPreferences.enum(key: String, default: E): E =
             getString(key, null)?.let { s -> enumValues<E>().firstOrNull { it.name == s } } ?: default
@@ -212,6 +276,20 @@ class LauncherPrefs(context: Context) {
                 builtInWidgets = sp.getStringSet(K_BUILT_IN, null)?.toSet() ?: d.builtInWidgets,
                 appWidgetIds = sp.getString(K_APP_WIDGETS, "").orEmpty().split(',').mapNotNull { it.toIntOrNull() },
                 note = sp.getString(K_NOTE, "").orEmpty(),
+                weatherPlace = sp.getString(K_W_PLACE, null)?.let { name ->
+                    val lat = sp.getString(K_W_LAT, null)?.toDoubleOrNull()
+                    val lon = sp.getString(K_W_LON, null)?.toDoubleOrNull()
+                    if (lat != null && lon != null) WeatherPlace(name, lat, lon) else null
+                },
+                tempUnit = sp.enum(K_TEMP_UNIT, d.tempUnit),
+                weather = sp.getString(K_WEATHER, null)?.split('\t')?.takeIf { it.size == 7 }?.let { f ->
+                    runCatching {
+                        WeatherNow(f[0].toDouble(), f[1].toInt(), f[2].toBoolean(), f[3].toDouble(), f[4].toDouble(), f[6], f[5].toLong())
+                    }.getOrNull()
+                },
+                countdownLabel = sp.getString(K_COUNTDOWN_LABEL, "").orEmpty(),
+                countdownDay = if (sp.contains(K_COUNTDOWN_DAY)) sp.getLong(K_COUNTDOWN_DAY, 0) else null,
+                worldZone = sp.getString(K_WORLD_ZONE, null),
                 driveApps = sp.list(K_DRIVE_APPS),
                 scene = sp.getString(K_SCENE, null) ?: d.scene,
                 effect = sp.enum(K_EFFECT, d.effect),

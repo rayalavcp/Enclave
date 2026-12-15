@@ -18,6 +18,7 @@ import io.github.rayalavcp.enclave.ui.theme.Themes
 import io.github.rayalavcp.enclave.wallpaper.CalmScene
 import io.github.rayalavcp.enclave.wallpaper.CalmWallpapers
 import io.github.rayalavcp.enclave.wallpaper.WeatherEffects
+import io.github.rayalavcp.enclave.widgets.WeatherLine
 import io.github.rayalavcp.enclave.widgets.WidgetLine
 import org.junit.Rule
 import org.junit.Test
@@ -76,7 +77,12 @@ class HomeScreenshotTest {
         HomeContent(
             state = state, settings = s, actions = AppActions(),
             onOpenDrawer = {}, onOpenWork = {}, onOpenSettings = {}, onOpenPhoneSettings = {}, onOpenDrive = {},
-            widgetArea = { WidgetLine("Battery 82%"); WidgetLine("Alarm Tue 7:00 AM") },
+            widgetArea = {
+                WeatherLine(WeatherNow(12.0, 61, true, 15.0, 8.0, "Berlin", 0), false, null) {}
+                WidgetLine("Team sync · 3:30 PM")
+                WidgetLine("12 days until holiday")
+                WidgetLine("Tokyo 11:42 PM")
+            },
         )
     }
 

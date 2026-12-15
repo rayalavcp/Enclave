@@ -1,11 +1,15 @@
 package io.github.rayalavcp.enclave
 
+import android.Manifest
+import android.app.DatePickerDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings as AndroidSettings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -31,6 +35,7 @@ import io.github.rayalavcp.enclave.wallpaper.CalmScene
 import io.github.rayalavcp.enclave.wallpaper.CalmWallpapers
 import io.github.rayalavcp.enclave.widgets.AppWidgetController
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 private enum class Screen { HOME, SETTINGS, WIDGET_PICKER, DRIVE }
 
@@ -43,6 +48,14 @@ class MainActivity : FragmentActivity() {
     private var screen by mutableStateOf(Screen.HOME)
     private var homeSignal by mutableIntStateOf(0)
     private var resumeCount by mutableIntStateOf(0)
+
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { vm.prefs.setWeatherPlace(null); vm.refreshWeather(force = true) }
+        else toast("Choose a city instead")
+    }
+    private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { resumeCount++ }
+
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +91,8 @@ class MainActivity : FragmentActivity() {
                     }
                     when (screen) {
                         Screen.HOME -> HomeRoute(vm, workLock, widgets, customIcons, homeSignal,
-                            onOpenSettings = { screen = Screen.SETTINGS }, onOpenDrive = { screen = Screen.DRIVE })
+                            onOpenSettings = { screen = Screen.SETTINGS }, onOpenDrive = { screen = Screen.DRIVE },
+                            onAllowCalendar = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) })
 
                         Screen.SETTINGS -> {
                             val packs = remember(resumeCount) { IconPack.installed(this@MainActivity) }
@@ -87,6 +101,8 @@ class MainActivity : FragmentActivity() {
                                 settings = settings,
                                 dark = dark,
                                 hostedWidgets = settings.appWidgetIds.map { HostedWidget(it, widgets.label(it)) },
+                                locationAllowed = remember(resumeCount) { granted(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                                calendarAllowed = remember(resumeCount) { granted(Manifest.permission.READ_CALENDAR) },
                                 iconPacks = packs,
                                 liveWallpaperActive = live,
                                 phoneSettings = PHONE_SETTINGS,
@@ -145,6 +161,16 @@ class MainActivity : FragmentActivity() {
                 .onFailure { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=icon%20pack&c=apps"))) }
         }
         override fun close() { screen = Screen.HOME }
+        override fun requestLocation() = locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        override fun requestCalendar() = calendarPermission.launch(Manifest.permission.READ_CALENDAR)
+        override suspend fun searchCities(query: String) = vm.weather.search(query)
+        override fun pickCountdownDate() {
+            val s = vm.settings.value
+            val start = s.countdownDay?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now().plusDays(7)
+            DatePickerDialog(this@MainActivity, { _, y, m, d ->
+                vm.prefs.setCountdown(s.countdownLabel, LocalDate.of(y, m + 1, d).toEpochDay())
+            }, start.year, start.monthValue - 1, start.dayOfMonth).show()
+        }
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -169,6 +195,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         vm.refresh()
+        vm.refreshWeather()
         resumeCount++ // re-check icon packs and live wallpaper after visiting other apps
     }
 

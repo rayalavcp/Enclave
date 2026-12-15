@@ -11,7 +11,9 @@ A minimal Android home-screen launcher (Kotlin + Jetpack Compose) with:
 - **Layout**: app icons left, right or off; align left / centre / right; show or hide the clock
 - **Icons**: built-in styles (Greyscale, Tinted, Soft), installed icon packs (Nova / ADW format), and a custom icon for any app from your photos
 - **Calm wallpapers**: five scenes in light and dark versions, as a still picture or a **live wallpaper** with weather effects (rain, snow, fog, stars, fireflies) that follows light / dark mode
-- **Widgets**: built-in (battery, next alarm, note) and Android widgets from other apps
+- **Widgets**: minimal weather, next calendar event, countdown, world clock, battery, next alarm, flashlight and note — plus Android widgets from other apps
+- **Weather**: pick a city or use approximate location; °C/°F; the wallpaper's "Match weather" effect follows it. Weather data by [Open-Meteo.com](https://open-meteo.com/) (free, no account)
+- **Permissions**: internet (weather only); approximate location and calendar are optional and asked for only when you turn those features on
 - **Drive mode**: big tiles and large text, screen stays on; open it from the car button, the Quick Settings tile, or by long-pressing the Enclave icon
 - **Phone settings** one tap away (gear button), plus shortcuts to Wi-Fi, Bluetooth, Display and more in Enclave's settings
 - Light and dark app icon

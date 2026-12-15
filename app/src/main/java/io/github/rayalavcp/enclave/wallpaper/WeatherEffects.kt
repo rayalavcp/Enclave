@@ -23,7 +23,7 @@ class WeatherEffects(private val effect: Effect, private val width: Int, private
 
     private val particles: List<P> = List(
         when (effect) {
-            Effect.NONE -> 0; Effect.RAIN -> 90; Effect.SNOW -> 70
+            Effect.NONE, Effect.WEATHER -> 0; Effect.RAIN -> 90; Effect.SNOW -> 70
             Effect.FOG -> 7; Effect.STARS -> 80; Effect.FIREFLIES -> 18
         }
     ) { spawn(initial = true) }
@@ -36,12 +36,12 @@ class WeatherEffects(private val effect: Effect, private val width: Int, private
             Effect.FOG -> P(x, height * (0.35f + rnd.nextFloat() * 0.6f), (6 + rnd.nextFloat() * 10) * u, 0f, (140 + rnd.nextFloat() * 120) * u, 0f)
             Effect.STARS -> P(x, rnd.nextFloat() * height * 0.55f, 0f, 0f, (0.7f + rnd.nextFloat() * 1.3f) * u, rnd.nextFloat() * 6f)
             Effect.FIREFLIES -> P(x, height * (0.5f + rnd.nextFloat() * 0.45f), 0f, 0f, (2 + rnd.nextFloat() * 2) * u, rnd.nextFloat() * 6f)
-            Effect.NONE -> P(0f, 0f, 0f, 0f, 0f, 0f)
+            Effect.NONE, Effect.WEATHER -> P(0f, 0f, 0f, 0f, 0f, 0f)
         }
     }
 
     /** True if this effect moves (worth animating). */
-    val animated: Boolean get() = effect != Effect.NONE
+    val animated: Boolean get() = particles.isNotEmpty()
 
     fun step(dt: Float) {
         time += dt
@@ -102,7 +102,7 @@ class WeatherEffects(private val effect: Effect, private val width: Int, private
                 paint.color = core; paint.alpha = (255 * glow).toInt()
                 canvas.drawCircle(p.x, p.y, p.size, paint)
             }
-            Effect.NONE -> Unit
+            Effect.NONE, Effect.WEATHER -> Unit
         }
     }
 
