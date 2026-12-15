@@ -1,8 +1,8 @@
 {
-  "versionCode": 15,
-  "versionName": "0.2.15",
-  "commit": "6ef7878",
-  "sha256": "369a31bfea088e87a494a61101b24c47190dfd4a38a1f61c70ba623e91cb02bb",
-  "size": 25718260,
-  "notes": "Adds in-app updates: Settings \u2192 About & updates shows your version and installs new versions from GitHub."
+  "versionCode": 16,
+  "versionName": "0.2.16",
+  "commit": "7a1936c",
+  "sha256": "d42bfd0133059a721d6ce53883c9d72d5b7d73ee16c55b7a75937f2d023a7366",
+  "size": 25718264,
+  "notes": "Cleaner settings without helper text. Recent apps now include apps opened from anywhere (needs Usage access) and refresh every time you return home."
 }
