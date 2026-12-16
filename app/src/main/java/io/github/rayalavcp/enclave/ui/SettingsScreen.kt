@@ -173,7 +173,7 @@ private fun MainPage(settings: Settings, iconPacks: List<IconPackInfo>, isDefaul
             Button(onClick = actions::requestDefaultHome, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) { Text("Set as default") }
         }
     }
-    val newer = when (updateState) { is UpdateState.Available -> updateState.release; is UpdateState.NeedsPermission -> updateState.release; else -> null }
+    val newer = if (!io.github.rayalavcp.enclave.BuildConfig.SELF_UPDATE) null else when (updateState) { is UpdateState.Available -> updateState.release; is UpdateState.NeedsPermission -> updateState.release; else -> null }
     if (newer != null) {
         Group {
             Text("Update available: ${newer.versionName}", fontSize = 17.sp, modifier = Modifier.padding(top = 6.dp))
@@ -400,7 +400,9 @@ private fun DrawerPage(settings: Settings, appLabels: Map<String, String>, usage
         SwitchRow("A–Z scrubber", settings.drawerScrubber, prefs::setDrawerScrubber)
         SwitchRow("Recent apps", settings.showRecents, prefs::setShowRecents)
         if (settings.showRecents && !usageAccess) {
-            OutlinedButton(onClick = onUsageAccess, modifier = Modifier.padding(vertical = 4.dp)) { Text("Include apps opened elsewhere") }
+            var disclose by remember { mutableStateOf(false) }
+            OutlinedButton(onClick = { disclose = true }, modifier = Modifier.padding(vertical = 4.dp)) { Text("Include apps opened elsewhere") }
+            if (disclose) UsageAccessDisclosure(onAgree = { disclose = false; onUsageAccess() }, onDismiss = { disclose = false })
         }
         if (settings.showRecents) TextButton(onClick = prefs::clearRecents) { Text("Clear recent apps") }
         SwitchRow("Open keyboard", settings.drawerKeyboard, prefs::setDrawerKeyboard)
@@ -431,7 +433,15 @@ private fun GesturesPage(settings: Settings, appLabels: Map<String, String>, loc
         Label("Double-tap on home"); Chips(DoubleTap.entries, settings.doubleTap, { it.label }, prefs::setDoubleTap)
         if (settings.doubleTap == DoubleTap.LOCK) {
             if (!lockServiceOn) {
-                OutlinedButton(onClick = actions::openAccessibilitySettings, modifier = Modifier.padding(vertical = 4.dp)) { Text("Allow in Accessibility") }
+                var disclose by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { disclose = true }, modifier = Modifier.padding(vertical = 4.dp)) { Text("Allow in Accessibility") }
+                if (disclose) Disclosure(
+                    title = "Accessibility",
+                    text = "Enclave uses Android's Accessibility service only to turn the screen off when you double-tap the home screen. " +
+                        "It doesn't read your screen, see what you type, or collect or share any data.",
+                    onAgree = { disclose = false; actions.openAccessibilitySettings() },
+                    onDismiss = { disclose = false },
+                )
                 Hint("Greyed out? App info → ⋮ → Allow restricted settings.")
             }
         }
@@ -591,6 +601,8 @@ private fun UpdatesPage(settings: Settings, state: UpdateState, actions: Setting
             Hint("Checked $at")
         }
     }
+    // The Google Play version is updated by Play: no self-updater, no GitHub link.
+    if (!io.github.rayalavcp.enclave.BuildConfig.SELF_UPDATE) return
     Group {
         Spacer(Modifier.height(6.dp))
         when (state) {
@@ -640,6 +652,26 @@ private fun UpdatesPage(settings: Settings, state: UpdateState, actions: Setting
         TextButton(onClick = actions::openOnGitHub) { Text("GitHub") }
     }
 }
+
+/** Says what a special permission is used for, before Android's own settings page is opened. */
+@Composable
+internal fun Disclosure(title: String, text: String, onAgree: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = onAgree) { Text("Agree") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
+    )
+}
+
+@Composable
+internal fun UsageAccessDisclosure(onAgree: () -> Unit, onDismiss: () -> Unit) = Disclosure(
+    title = "Usage access",
+    text = "Usage access lets Enclave see which apps you've used and for how long. Enclave uses this only on your phone, " +
+        "to show recent apps and screen time. It never leaves your phone.",
+    onAgree = onAgree, onDismiss = onDismiss,
+)
 
 /** The gestures, listed once at the end of setup. */
 internal object Tips {

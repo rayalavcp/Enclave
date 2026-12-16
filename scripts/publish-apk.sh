@@ -9,8 +9,8 @@ notes=${2:-}
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 [ -z "$(git status --porcelain)" ] || { echo "Commit your changes first" >&2; exit 1; }
-./gradlew -q assembleDebug
-apk=app/build/outputs/apk/debug/app-debug.apk
+./gradlew -q assembleGithubDebug
+apk=app/build/outputs/apk/github/debug/app-github-debug.apk
 code=$(git rev-list --count HEAD)
 commit=$(git rev-parse --short=7 HEAD)
 cp "$apk" "$dest/Enclave.apk"

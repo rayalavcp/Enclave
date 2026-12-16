@@ -49,7 +49,10 @@ class AppWidgetController(private val activity: FragmentActivity, private val pr
         }.sortedWith(compareBy({ it.appName.lowercase() }, { it.widgetName.lowercase() }))
     }
 
-    fun add(info: AppWidgetProviderInfo) {
+    /** Starts adding a widget. False if Android refused (the widget's app was just removed, for example). */
+    fun add(info: AppWidgetProviderInfo): Boolean = runCatching { addOrThrow(info) }.onFailure { cancelPending() }.isSuccess
+
+    private fun addOrThrow(info: AppWidgetProviderInfo) {
         cancelPending()
         val id = host.allocateAppWidgetId()
         pendingId = id
@@ -73,17 +76,17 @@ class AppWidgetController(private val activity: FragmentActivity, private val pr
     }
 
     fun remove(id: Int) {
-        host.deleteAppWidgetId(id)
+        runCatching { host.deleteAppWidgetId(id) }
         prefs.removeAppWidget(id)
     }
 
-    fun info(id: Int): AppWidgetProviderInfo? = manager.getAppWidgetInfo(id)
+    fun info(id: Int): AppWidgetProviderInfo? = runCatching { manager.getAppWidgetInfo(id) }.getOrNull()
 
     fun label(id: Int): String = info(id)?.loadLabel(activity.packageManager) ?: "Widget"
 
     fun createView(context: Context, id: Int): AppWidgetHostView? {
         val info = info(id) ?: return null
-        return host.createView(context, id, info)
+        return runCatching { host.createView(context, id, info) }.getOrNull()
     }
 
     private fun configureOrSave(id: Int) {
@@ -97,6 +100,8 @@ class AppWidgetController(private val activity: FragmentActivity, private val pr
             save(id)
         } catch (e: SecurityException) {
             save(id)
+        } catch (e: IllegalStateException) {
+            save(id)
         }
     }
 
@@ -107,7 +112,7 @@ class AppWidgetController(private val activity: FragmentActivity, private val pr
     }
 
     private fun cancelPending() {
-        if (pendingId != NO_ID) host.deleteAppWidgetId(pendingId)
+        if (pendingId != NO_ID) runCatching { host.deleteAppWidgetId(pendingId) }
         pendingId = NO_ID
     }
 

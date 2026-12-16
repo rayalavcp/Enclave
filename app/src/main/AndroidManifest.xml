@@ -10,8 +10,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Optional: weather for where you are, instead of a chosen city. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- In-app updates from GitHub (Android asks you to allow "Install unknown apps" once). -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Optional: screen time widget (granted by you under Usage access). -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <!-- Optional: next-event widget. -->
@@ -77,9 +75,6 @@
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/lock_service" />
         </service>
 
-        <!-- Result of an in-app update. -->
-        <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
-
         <!-- Quick Settings tile: Drive mode. -->
         <service
             android:name=".drive.DriveTileService"
@@ -91,12 +86,5 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.updates"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
-        </provider>
     </application>
 </manifest>

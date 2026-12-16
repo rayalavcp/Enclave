@@ -30,11 +30,14 @@ A minimal Android home-screen launcher (Kotlin + Jetpack Compose) with:
 - Light and dark app icon
 
 ## Previews
-`./gradlew recordPaparazziDebug` renders the screens with sample apps into `app/src/test/snapshots/images`.
+`./gradlew -Ppreviews recordPaparazziPlayDebug` renders the screens with sample apps into `app/src/test/snapshots/images`.
 
 ## Build
-Open the folder in Android Studio, or run `./gradlew assembleDebug`.
-Install it, then choose it as the default Home app in Settings.
+Two versions (product flavors):
+- `github`: the APK published on the `apk` branch; updates itself from GitHub. `./gradlew assembleGithubDebug`
+- `play`: the Google Play version, updated by Play; no updater and no GitHub link. `./gradlew bundlePlayRelease`
+
+See [play/README.md](play/README.md) for releasing on Google Play, and [PRIVACY.md](PRIVACY.md).
 
 ## Notes on work profile and Secure Folder
 - Work apps come from `LauncherApps.getProfiles()`. Pausing uses `UserManager.requestQuietModeEnabled`,

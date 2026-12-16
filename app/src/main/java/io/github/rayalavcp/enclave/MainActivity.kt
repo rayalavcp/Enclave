@@ -91,7 +91,7 @@ class MainActivity : FragmentActivity() {
 
     private fun openHomeSettings() {
         runCatching { startActivity(Intent(AndroidSettings.ACTION_HOME_SETTINGS)) }
-            .onFailure { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) }
+            .onFailure { runCatching { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) } }
     }
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -187,8 +187,8 @@ class MainActivity : FragmentActivity() {
                         }
 
                         Screen.WIDGET_PICKER -> {
-                            val choices = remember { widgets.choices() }
-                            WidgetPicker(choices, onPick = { screen = Screen.HOME; widgets.add(it.info) },
+                            val choices = remember { runCatching { widgets.choices() }.getOrDefault(emptyList()) }
+                            WidgetPicker(choices, onPick = { screen = Screen.HOME; if (!widgets.add(it.info)) toast("Couldn't add that widget") },
                                 onClose = { screen = Screen.SETTINGS })
                         }
 
@@ -254,11 +254,11 @@ class MainActivity : FragmentActivity() {
         }
         override fun openUsageAccess() {
             runCatching { startActivity(Intent(AndroidSettings.ACTION_USAGE_ACCESS_SETTINGS)) }
-                .onFailure { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) }
+                .onFailure { runCatching { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) } }
         }
         override fun openAccessibilitySettings() {
             runCatching { startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                .onFailure { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) }
+                .onFailure { runCatching { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) } }
         }
         override fun setWorkPaused(paused: Boolean) {
             val p = vm.state.value.profiles.firstOrNull { it.kind == ProfileKind.WORK } ?: return toast("No work profile found")
@@ -268,12 +268,12 @@ class MainActivity : FragmentActivity() {
         override fun removeAppWidget(id: Int) = widgets.remove(id)
         override fun openPhoneSetting(action: String) {
             runCatching { startActivity(Intent(action)) }
-                .onFailure { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) }
+                .onFailure { runCatching { startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) } }
         }
         override fun openDrive() { screen = Screen.DRIVE }
         override fun findIconPacks() {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=icon%20pack&c=apps"))) }
-                .onFailure { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=icon%20pack&c=apps"))) }
+                .onFailure { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=icon%20pack&c=apps"))) } }
         }
         override fun close() { screen = Screen.HOME }
         override fun requestDefaultHome() = this@MainActivity.requestDefaultHome()
@@ -284,6 +284,7 @@ class MainActivity : FragmentActivity() {
         override fun pickCountdownDate() {
             val s = vm.settings.value
             val start = s.countdownDay?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now().plusDays(7)
+            if (isFinishing) return
             DatePickerDialog(this@MainActivity, { _, y, m, d ->
                 vm.prefs.setCountdown(s.countdownLabel, LocalDate.of(y, m + 1, d).toEpochDay())
             }, start.year, start.monthValue - 1, start.dayOfMonth).show()

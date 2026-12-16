@@ -29,6 +29,6 @@ object PhotoWallpaper {
     }
 
     suspend fun load(context: Context): Bitmap? = withContext(Dispatchers.IO) {
-        file(context).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+        runCatching { file(context).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) } }.getOrNull()
     }
 }

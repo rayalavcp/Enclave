@@ -93,7 +93,8 @@ class WorkLock(private val activity: FragmentActivity) {
             .apply { if (authenticators == BIOMETRIC_STRONG) setNegativeButtonText("Cancel") }
             .build()
 
-        prompt.authenticate(info)
+        // Can throw if the screen is closing at that moment.
+        runCatching { prompt.authenticate(info) }.onFailure { onResult(Result.Error("Couldn't show the fingerprint prompt")) }
     }
 
     companion object {

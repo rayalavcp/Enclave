@@ -130,7 +130,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() {
         viewModelScope.launch {
-            _state.value = withContext(Dispatchers.IO) { LauncherState(repo.apps(), repo.profiles()) }
+            // A profile being added or removed can make Android throw mid-read: keep the last list then.
+            withContext(Dispatchers.IO) { runCatching { LauncherState(repo.apps(), repo.profiles()) }.getOrNull() }
+                ?.let { _state.value = it }
         }
     }
 
@@ -176,6 +178,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Checks GitHub for a newer Enclave: always if [manual], otherwise at most once a day (if turned on). */
     fun checkForUpdates(manual: Boolean = false) {
+        if (!io.github.rayalavcp.enclave.BuildConfig.SELF_UPDATE) return
         val s = settings.value
         val due = System.currentTimeMillis() - s.lastUpdateCheck > 24 * 60 * 60_000L
         if (!manual && (!s.autoCheckUpdates || !due)) return

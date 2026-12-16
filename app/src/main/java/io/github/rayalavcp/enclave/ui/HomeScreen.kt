@@ -182,7 +182,7 @@ fun HomeRoute(
         menuOpen = false
         when (item) {
             HomeMenuItem.DRIVE -> onOpenDrive()
-            HomeMenuItem.PHONE -> context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            HomeMenuItem.PHONE -> runCatching { context.startActivity(Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             else -> onOpenSettings(item.page)
         }
     }

@@ -33,9 +33,9 @@ import org.junit.Test
  * Run: ./gradlew recordPaparazziDebug  → images in app/src/test/snapshots/images
  * Sample apps have no icons, so their first letter is shown instead.
  */
-class HomeScreenshotTest {
+open class HomeScreenshotTest {
     @get:Rule
-    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, showSystemUi = false)
+    open val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, showSystemUi = false)
 
     private val user = Process.myUserHandle()
 
@@ -43,9 +43,10 @@ class HomeScreenshotTest {
         AppEntry(label, ComponentName("sample.${label.lowercase().replace(" ", "")}", "Main"), user, kind,
             userSerial = if (kind == ProfileKind.WORK) 10 else 0)
 
-    private val personal = listOf("Calculator", "Camera", "Chrome", "Clock", "Contacts", "Gallery", "Gmail", "Maps",
-        "Messages", "Phone", "Play Store", "Secure Folder", "Settings", "Spotify", "YouTube").map { app(it) }
-    private val work = listOf("Calendar", "Chrome", "Drive", "Gmail", "Outlook", "Slack", "Teams").map { app(it, ProfileKind.WORK) }
+    // Generic names: these images also go on the Play Store listing.
+    private val personal = listOf("Browser", "Calculator", "Camera", "Clock", "Contacts", "Gallery", "Mail", "Maps",
+        "Messages", "Music", "Notes", "Phone", "Podcasts", "Settings", "Video").map { app(it) }
+    private val work = listOf("Calendar", "Chat", "Docs", "Files", "Mail", "Meetings", "Tasks").map { app(it, ProfileKind.WORK) }
     private fun keys(vararg names: String) = names.map { n -> personal.first { it.label == n }.key }
 
     private val state = LauncherState(
@@ -55,20 +56,26 @@ class HomeScreenshotTest {
 
     private fun settings(theme: String, mode: Mode, scene: String, effect: Effect = Effect.NONE, icons: IconPosition = IconPosition.LEFT) = Settings(
         mode = mode, themeId = theme, scene = scene, effect = effect, iconPosition = icons,
-        homeApps = keys("Messages", "Maps", "Spotify", "Camera", "Secure Folder"),
-        quickBar = keys("Phone", "Chrome", "Gallery", "Settings"),
+        homeApps = keys("Messages", "Maps", "Music", "Camera", "Notes"),
+        quickBar = keys("Phone", "Browser", "Gallery", "Settings"),
     )
 
     @Composable
     private fun Themed(s: Settings, content: @Composable () -> Unit) {
         val dark = s.mode == Mode.DARK
         EnclaveTheme(Themes.resolve(s, dark), s.font, s.textSize) {
-            Box(Modifier.fillMaxSize()) {
-                Wallpaper(CalmWallpapers.byId(s.scene), dark, s.effect)
-                content()
+            Frame {
+                Box(Modifier.fillMaxSize()) {
+                    Wallpaper(CalmWallpapers.byId(s.scene), dark, s.effect)
+                    content()
+                }
             }
         }
     }
+
+    /** Wraps every themed screen; [StoreScreenshotTest] uses it to render one quarter at a time. */
+    @Composable
+    protected open fun Frame(content: @Composable () -> Unit) = content()
 
     @Composable
     private fun Wallpaper(scene: CalmScene, dark: Boolean, effect: Effect) {
@@ -109,7 +116,7 @@ class HomeScreenshotTest {
 
     @Test fun drive() = paparazzi.snapshot {
         EnclaveTheme(Themes.resolve(Settings(mode = Mode.DARK), true)) {
-            DriveScreen(personal.filter { it.label in listOf("Maps", "Spotify", "Phone", "Messages") },
+            DriveScreen(personal.filter { it.label in listOf("Maps", "Music", "Phone", "Messages") },
                 customised = false, onLaunch = {}, onExit = {})
         }
     }
@@ -178,16 +185,15 @@ class HomeScreenshotTest {
     @Test fun setup_apps() = paparazzi.snapshot { Setup(SetupStep.APPS, settings("slate", Mode.DARK, "sea")) }
     @Test fun setup_done() = paparazzi.snapshot { Setup(SetupStep.DONE, settings("slate", Mode.DARK, "sea")) }
 
-    private fun manyHome(s: Settings) = s.copy(homeApps = keys("Calculator", "Camera", "Chrome", "Clock", "Gallery", "Gmail", "Maps", "Messages", "Spotify", "YouTube"))
+    private fun manyHome(s: Settings) = s.copy(homeApps = keys("Calculator", "Camera", "Browser", "Clock", "Gallery", "Mail", "Maps", "Messages", "Music", "Video"))
 
     @Test fun home_wheel_dark() = paparazzi.snapshot { Home(manyHome(settings("slate", Mode.DARK, "dusk", Effect.STARS)).copy(homeStyle = HomeStyle.WHEEL)) }
     @Test fun home_grid_light() = paparazzi.snapshot { Home(manyHome(settings("sage", Mode.LIGHT, "forest")).copy(homeStyle = HomeStyle.GRID, iconSize = IconSize.MEDIUM)) }
 
     @Test fun drawer_grid_light() = paparazzi.snapshot {
-        val s = settings("sage", Mode.LIGHT, "forest").copy(drawerLayout = DrawerLayout.GRID,
-            recentApps = keys("Spotify", "Maps", "Chrome", "Gmail"))
+        val s = settings("sage", Mode.LIGHT, "forest").copy(drawerLayout = DrawerLayout.GRID)
         Themed(s) {
-            DrawerContent(state, s, Tab.PERSONAL, workUnlocked = false, query = "", onQueryChange = {},
+            DrawerContent(state.withRecents(keys("Music", "Maps", "Browser", "Mail"), emptyList()), s, Tab.PERSONAL, workUnlocked = false, query = "", onQueryChange = {},
                 onSelectTab = {}, onSetWorkPaused = { _, _ -> }, actions = AppActions(), onClose = {})
         }
     }

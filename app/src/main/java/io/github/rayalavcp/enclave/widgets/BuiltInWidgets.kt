@@ -301,8 +301,14 @@ private fun ScreenTimeWidget(tick: Int) {
         text = ms?.let { "Screen time today · ${ScreenTime.format(it)}" }
     }
     if (!allowed) {
-        WidgetLine("Screen time · tap to allow usage access", Modifier.clickable {
-            runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        })
+        var disclose by remember { mutableStateOf(false) }
+        WidgetLine("Screen time · tap to allow usage access", Modifier.clickable { disclose = true })
+        if (disclose) io.github.rayalavcp.enclave.ui.UsageAccessDisclosure(
+            onAgree = {
+                disclose = false
+                runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            },
+            onDismiss = { disclose = false },
+        )
     } else text?.let { WidgetLine(it) }
 }
