@@ -1,9 +1,9 @@
 {
-  "versionCode": 17,
-  "versionName": "0.2.17",
-  "commit": "4b23522",
-  "sha256": "728dff2fb918cdcbfafdab8efbe3b78228e077b7d7130da690db494c38754180",
-  "size": 25735102,
-  "notes": "Fixes updates that didn't install.",
-  "apk": "Enclave-17.apk"
+  "versionCode": 18,
+  "versionName": "0.2.18",
+  "commit": "84c18c9",
+  "sha256": "0d2449728982a68cf56b03feb838bfcc76c070fe69eb4170dac7e51beee451fe",
+  "size": 25833426,
+  "notes": "Crash fixes.",
+  "apk": "Enclave-18.apk"
 }
